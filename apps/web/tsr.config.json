@@ -1,0 +1,7 @@
+{
+  "routesDirectory": "./router/routes",
+  "generatedRouteTree": "./router/routeTree.gen.ts",
+  "quoteStyle": "double",
+  "semicolons": true,
+  "disableLogging": true
+}

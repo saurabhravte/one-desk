@@ -2,8 +2,8 @@ import Link from "next/link";
 import { ThemeToggle } from "~/components/theme-toggle";
 
 /**
- * Placeholder landing page until the Home page design arrives (T1.28 moves it into
- * the (landing) group). Static: it never calls the API.
+ * Placeholder landing page until the Home page design arrives (Phase 9).
+ * Static: it never calls the API.
  */
 export default function Home() {
   return (
@@ -19,7 +19,10 @@ export default function Home() {
           >
             Open your desk
           </Link>
-          <Link href="/sign-up" className="text-button rounded-md border px-4 py-2 outline-offset-2 focus-visible:outline-2">
+          <Link
+            href="/sign-up"
+            className="text-button rounded-md border px-4 py-2 outline-offset-2 focus-visible:outline-2"
+          >
             Create an account
           </Link>
         </div>

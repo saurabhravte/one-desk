@@ -1,8 +1,12 @@
-/** Placeholder until the TanStack Router shell takes over /app/* (T1.28). */
+import type { Metadata } from "next";
+import { AppEntry } from "./app-entry";
+
+export const metadata: Metadata = { title: "OneDesk" };
+
+/**
+ * /app and every /app/* address (ARCHITECTURE §3). Next never routes inside /app:
+ * this one page hands the URL to the TanStack Router app, so every deep link works.
+ */
 export default function AppPage() {
-  return (
-    <main id="main" className="flex min-h-screen items-center justify-center p-6">
-      <p className="text-muted-foreground">Your desk is being set up.</p>
-    </main>
-  );
+  return <AppEntry />;
 }
