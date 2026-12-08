@@ -35,7 +35,9 @@ const adminUrl = testDatabaseUrls(process.env.TEST_DB ?? "onedesk_test_trpc").ad
 const createCaller = tRPCContext.createCallerFactory(serverRouter);
 
 type AnyProcedure = { _def: { type: string; inputs: unknown[] } };
-const procedures = Object.entries(serverRouter._def.procedures as unknown as Record<string, AnyProcedure>);
+const procedures = Object.entries(
+  serverRouter._def.procedures as unknown as Record<string, AnyProcedure>,
+);
 const PUBLIC_PREFIXES = ["health."];
 
 function procedureAt(caller: unknown, path: string): (input?: unknown) => Promise<unknown> {
@@ -81,7 +83,11 @@ describe("router security guards", () => {
       kind === null
         ? null
         : signTestSessionToken(
-            kind === "forged" ? { forged: true } : kind === "expired" ? { expiresIn: -60 } : { algNone: true },
+            kind === "forged"
+              ? { forged: true }
+              : kind === "expired"
+                ? { expiresIn: -60 }
+                : { algNone: true },
           );
 
     it.each(procedures.filter(([path]) => !PUBLIC_PREFIXES.some((p) => path.startsWith(p))))(
@@ -108,7 +114,8 @@ describe("router security guards", () => {
       if (typeof node !== "object" || node === null) return;
       for (const [key, value] of Object.entries(node)) {
         if (key === "properties" && typeof value === "object" && value !== null) {
-          for (const prop of Object.keys(value)) if (forbidden.test(prop)) offenders.push(`${where}: ${prop}`);
+          for (const prop of Object.keys(value))
+            if (forbidden.test(prop)) offenders.push(`${where}: ${prop}`);
         }
         walk(value, `${path}.${key}`, where);
       }
@@ -144,15 +151,23 @@ describe("signed-in procedures", () => {
   it("auth.me returns the person behind the token, and only them", async () => {
     const me = await seedUser("user_me");
     await seedUser("user_other");
-    const caller = createCaller(createContextFromToken(signTestSessionToken({ sub: "user_me", sid: "sess_me" })));
+    const caller = createCaller(
+      createContextFromToken(signTestSessionToken({ sub: "user_me", sid: "sess_me" })),
+    );
     const result = await caller.auth.me();
     expect(result.sessionId).toBe("sess_me");
-    expect(result.user).toMatchObject({ id: me.userId, email: "user_me@example.test", role: "user" });
+    expect(result.user).toMatchObject({
+      id: me.userId,
+      email: "user_me@example.test",
+      role: "user",
+    });
   });
 
   it("auth.revokeSession refuses the current session with a plain message", async () => {
     await seedUser("user_me");
-    const caller = createCaller(createContextFromToken(signTestSessionToken({ sub: "user_me", sid: "sess_me" })));
+    const caller = createCaller(
+      createContextFromToken(signTestSessionToken({ sub: "user_me", sid: "sess_me" })),
+    );
     const error = await errorOf(caller.auth.revokeSession({ sessionId: "sess_me" }));
     expect(error.code).toBe("BAD_REQUEST");
     expect(error.message).toBe("To sign out of this device, use Sign out.");
@@ -171,8 +186,12 @@ describe("signed-in procedures", () => {
       createContext: () => createContextFromToken(signTestSessionToken({ sub: "user_me" })),
     });
     expect(response.status).toBe(400);
-    const body = (await response.json()) as { error: { message: string; data: Record<string, unknown> } };
-    expect(body.error.message).toBe("Something in that request isn't right. Check it and try again.");
+    const body = (await response.json()) as {
+      error: { message: string; data: Record<string, unknown> };
+    };
+    expect(body.error.message).toBe(
+      "Something in that request isn't right. Check it and try again.",
+    );
     expect(body.error.data.stack).toBeUndefined();
     expect(JSON.stringify(body)).not.toMatch(/invalid_value|ZodError/);
     expect(clerk.deleteClerkUser).not.toHaveBeenCalled();
@@ -182,10 +201,37 @@ describe("signed-in procedures", () => {
     const me = await seedUser("user_me");
     const other = await seedUser("user_other");
     const caller = createCaller(createContextFromToken(signTestSessionToken({ sub: "user_me" })));
-    await expect(caller.user.deleteAccount({ confirmation: DELETE_ACCOUNT_CONFIRMATION })).resolves.toEqual({ ok: true });
-    expect(await systemDb.select().from(usersTable).where(eq(usersTable.id, me.userId))).toHaveLength(0);
-    expect(await systemDb.select().from(usersTable).where(eq(usersTable.id, other.userId))).toHaveLength(1);
+    await expect(
+      caller.user.deleteAccount({ confirmation: DELETE_ACCOUNT_CONFIRMATION }),
+    ).resolves.toEqual({ ok: true });
+    expect(
+      await systemDb.select().from(usersTable).where(eq(usersTable.id, me.userId)),
+    ).toHaveLength(0);
+    expect(
+      await systemDb.select().from(usersTable).where(eq(usersTable.id, other.userId)),
+    ).toHaveLength(1);
     expect(clerk.deleteClerkUser).toHaveBeenCalledExactlyOnceWith("user_me");
+  });
+
+  it("dashboard.summary is the signed-in person's own", async () => {
+    await seedUser("user_me");
+    await seedUser("user_other");
+    const caller = createCaller(createContextFromToken(signTestSessionToken({ sub: "user_me" })));
+    const summary = await caller.dashboard.summary();
+    expect(summary.greeting.firstName).toBe("Test");
+    expect(summary.gmail.connected).toBe(false);
+  });
+
+  it("user.syncTimeZone stores the browser zone and rejects nonsense", async () => {
+    await seedUser("user_me");
+    const caller = createCaller(createContextFromToken(signTestSessionToken({ sub: "user_me" })));
+    await expect(caller.user.syncTimeZone({ timeZone: "Asia/Kolkata" })).resolves.toEqual({
+      timeZone: "Asia/Kolkata",
+      changed: true,
+    });
+    expect((await caller.dashboard.summary()).timeZone).toBe("Asia/Kolkata");
+    const error = await errorOf(caller.user.syncTimeZone({ timeZone: "Nowhere/Land" }));
+    expect(error.code).toBe("BAD_REQUEST");
   });
 
   it("user.touch records last-seen", async () => {
