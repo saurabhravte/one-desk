@@ -1,4 +1,6 @@
 import { createRootRouteWithContext, Outlet, redirect } from "@tanstack/react-router";
+import { usePresence } from "~/hooks/use-presence";
+import { useTimeZoneSync } from "~/hooks/use-time-zone-sync";
 import { APP_BASEPATH, signInHref, type RouterContext } from "../context";
 
 /**
@@ -15,5 +17,12 @@ export const Route = createRootRouteWithContext<RouterContext>()({
       });
     }
   },
-  component: Outlet,
+  component: AppShell,
 });
+
+/** Runs on every signed-in page: last-seen pings and the browser's time zone. */
+function AppShell() {
+  usePresence();
+  useTimeZoneSync();
+  return <Outlet />;
+}

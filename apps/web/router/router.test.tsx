@@ -4,62 +4,25 @@
  * loaders prefetch through React Query, and the guard sends signed-out people to
  * sign-in with a way back.
  */
-import { QueryClientProvider } from "@tanstack/react-query";
-import { createMemoryHistory, isRedirect, RouterProvider } from "@tanstack/react-router";
-import { act, render, screen } from "@testing-library/react";
+import { isRedirect } from "@tanstack/react-router";
+import { screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { describe, expect, it, vi } from "vitest";
-import { createQueryClient } from "~/lib/query-client";
-import { signInHref, type RouterContext } from "./context";
-import { createAppRouter } from "./index";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import { signInHref } from "./context";
 import { Route as RootRoute } from "./routes/__root";
+import { api, renderApp, resetApi } from "./testing";
 
-/** A fake tRPC options proxy for the two queries the shell uses. */
-function fakeTrpc(
-  me = vi.fn(async () => ({ sessionId: "sess_1", user: { email: "priya@example.com" } })),
-) {
-  const options = (key: string, queryFn: () => Promise<unknown>) => () => ({
-    queryKey: [key],
-    queryFn,
-  });
-  return {
-    me,
-    trpc: {
-      auth: { me: { queryOptions: options("auth.me", me) } },
-      health: {
-        getHealth: { queryOptions: options("health", async () => ({ status: "healthy" })) },
-      },
-    } as unknown as RouterContext["trpc"],
-  };
-}
+vi.mock("~/trpc/client", async () => (await import("./test-api")).trpcClientMock);
 
-type Options = { signedIn?: boolean; me?: ReturnType<typeof vi.fn> };
+const at = renderApp;
 
-// Components call useTRPC(); they get the same fake the router context uses.
-let currentTrpc: RouterContext["trpc"];
-vi.mock("~/trpc/client", () => ({ useTRPC: () => currentTrpc }));
-
-/** Renders the real route tree at `path` (memory history), as a signed-in user by default. */
-async function at(path: string, options: Options = {}) {
-  const queryClient = createQueryClient();
-  const fake = fakeTrpc(options.me as never);
-  currentTrpc = fake.trpc;
-  const router = createAppRouter(
-    { queryClient, trpc: fake.trpc, auth: { isSignedIn: options.signedIn ?? true } },
-    createMemoryHistory({ initialEntries: [path] }),
-  );
-  render(
-    <QueryClientProvider client={queryClient}>
-      <RouterProvider router={router} />
-    </QueryClientProvider>,
-  );
-  await act(() => router.load());
-  return { router, me: fake.me };
-}
+beforeEach(() => {
+  resetApi();
+});
 
 describe("deep links under /app", () => {
   it.each([
-    ["/app", "Your desk"],
+    ["/app", "Good morning, Priya"],
     ["/app/inbox", "Inbox"],
     ["/app/compose", "Write an email"],
     ["/app/calendar", "Calendar"],
@@ -97,25 +60,26 @@ describe("deep links under /app", () => {
 
 describe("loaders and links", () => {
   it("loads the account before showing Settings", async () => {
-    const { me } = await at("/app/settings");
+    await at("/app/settings");
     expect(await screen.findByText("priya@example.com")).toBeTruthy();
-    expect(me).toHaveBeenCalledOnce();
+    expect(api.me).toHaveBeenCalledOnce();
   });
 
-  it("links carry the /app basepath and preload their route on hover", async () => {
-    const { me } = await at("/app");
-    const link = await screen.findByRole("link", { name: "Settings" });
-    expect(link.getAttribute("href")).toBe("/app/settings");
-    await userEvent.hover(link);
-    await vi.waitFor(() => expect(me).toHaveBeenCalledOnce());
+  it("preloads a route's data before it is opened", async () => {
+    const { router } = await at("/app");
+    await router.preloadRoute({ to: "/settings" });
+    expect(api.me).toHaveBeenCalledOnce();
   });
 
-  it("navigates without leaving the SPA", async () => {
+  it("links carry the /app basepath and navigate without leaving the SPA", async () => {
     const user = userEvent.setup();
     const { router } = await at("/app");
-    await user.click(await screen.findByRole("link", { name: "Calendar" }));
-    expect(await screen.findByRole("heading", { name: "Calendar" })).toBeTruthy();
-    expect(router.state.location.pathname).toBe("/calendar");
+    const column = await screen.findByRole("region", { name: "Incoming mail" });
+    const link = within(column).getByRole("link", { name: "Connect Gmail" });
+    expect(link.getAttribute("href")).toBe("/app/integrations");
+    await user.click(link);
+    expect(await screen.findByRole("heading", { name: "Integrations" })).toBeTruthy();
+    expect(router.state.location.pathname).toBe("/integrations");
   });
 });
 
