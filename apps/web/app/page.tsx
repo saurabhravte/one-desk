@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { ThemeToggle } from "~/components/theme-toggle";
 
 /**
  * Placeholder landing page until the Home page design arrives (T1.28 moves it into
@@ -6,7 +7,8 @@ import Link from "next/link";
  */
 export default function Home() {
   return (
-    <main id="main" className="flex min-h-screen items-center justify-center p-6">
+    <main id="main" className="relative flex min-h-screen items-center justify-center p-6">
+      <ThemeToggle className="absolute top-4 right-4" />
       <div className="flex max-w-md flex-col items-center gap-6 text-center">
         <h1 className="text-display">OneDesk</h1>
         <p className="text-lead text-muted-foreground">A single desk for all your work tools.</p>
