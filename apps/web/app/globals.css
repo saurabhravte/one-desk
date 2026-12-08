@@ -49,6 +49,13 @@
   --color-popover-foreground: var(--popover-foreground);
   --color-primary: var(--primary);
   --color-primary-foreground: var(--primary-foreground);
+  --color-primary-strong: var(--primary-strong);
+  /* Exact poster orange: hero frame, display headings >= 24px bold, illustrations only. */
+  --color-brand: var(--brand);
+  --color-secondary-text: var(--secondary-text);
+  --color-destructive-foreground: var(--destructive-foreground);
+  /* Dim layer behind dialogs, sheets and drawers. */
+  --color-scrim: var(--scrim);
   --color-secondary: var(--secondary);
   --color-secondary-foreground: var(--secondary-foreground);
   --color-muted: var(--muted);
@@ -74,79 +81,105 @@
   --color-sidebar-ring: var(--sidebar-ring);
 }
 
+/*
+ * OneDesk palette (DESIGN §2). Values mirror lib/theme/tokens.ts; contrast.test.ts
+ * checks both match and that every pair is readable. Raw tokens are --od-*; the
+ * shadcn variables below map onto them, so every component picks them up.
+ * next-themes puts .dark on <html> (system default).
+ */
 :root {
+  color-scheme: light;
   --radius: 0.625rem;
-  --background: oklch(1 0 0);
-  --foreground: oklch(0.145 0 0);
-  --card: oklch(1 0 0);
-  --card-foreground: oklch(0.145 0 0);
-  --popover: oklch(1 0 0);
-  --popover-foreground: oklch(0.145 0 0);
-  --primary: oklch(0.205 0 0);
-  --primary-foreground: oklch(0.985 0 0);
-  --secondary: oklch(0.97 0 0);
-  --secondary-foreground: oklch(0.205 0 0);
-  --muted: oklch(0.97 0 0);
-  --muted-foreground: oklch(0.556 0 0);
-  --accent: oklch(0.97 0 0);
-  --accent-foreground: oklch(0.205 0 0);
-  --destructive: oklch(0.577 0.245 27.325);
-  --border: oklch(0.922 0 0);
-  --input: oklch(0.922 0 0);
-  --ring: oklch(0.708 0 0);
-  --chart-1: oklch(0.646 0.222 41.116);
-  --chart-2: oklch(0.6 0.118 184.704);
-  --chart-3: oklch(0.398 0.07 227.392);
-  --chart-4: oklch(0.828 0.189 84.429);
-  --chart-5: oklch(0.769 0.188 70.08);
-  --sidebar: oklch(0.985 0 0);
-  --sidebar-foreground: oklch(0.145 0 0);
-  --sidebar-primary: oklch(0.205 0 0);
-  --sidebar-primary-foreground: oklch(0.985 0 0);
-  --sidebar-accent: oklch(0.97 0 0);
-  --sidebar-accent-foreground: oklch(0.205 0 0);
-  --sidebar-border: oklch(0.922 0 0);
-  --sidebar-ring: oklch(0.708 0 0);
+
+  /* Raw palette */
+  --od-bg: #F7F0E6;
+  --od-surface: #FFF9F1;
+  --od-text: #2A1A14;
+  --od-muted: #746559;
+  --od-primary: #C9521A;
+  --od-primary-strong: #B94B18;
+  --od-secondary: #5A3524;
+  --od-secondary-text: #5A3524;
+  --od-accent: #5B6F8C;
+}
+
+/* shadcn mapping, on both selectors so a nested .dark wrapper resolves too. */
+:root,
+.dark {
+  --background: var(--od-bg);
+  --foreground: var(--od-text);
+  --card: var(--od-surface);
+  --card-foreground: var(--od-text);
+  --popover: var(--od-surface);
+  --popover-foreground: var(--od-text);
+  --primary: var(--od-primary-strong);
+  --primary-foreground: #FFF9F1;
+  --primary-strong: var(--od-primary-strong);
+  --brand: var(--od-primary);
+  --secondary: var(--od-secondary);
+  --secondary-foreground: #FFF9F1;
+  --secondary-text: var(--od-secondary-text);
+  --muted: #EFE5D8;
+  --muted-foreground: var(--od-muted);
+  --accent: color-mix(in srgb, var(--od-accent) 12%, var(--od-surface));
+  --accent-foreground: var(--od-text);
+  --destructive: #B3261E;
+  --destructive-foreground: #FFF9F1;
+  --border: #E3D5C4;
+  --input: #97887B;
+  --ring: var(--od-accent);
+  --chart-1: #C9521A;
+  --chart-2: #5A3524;
+  --chart-3: #5B6F8C;
+  --chart-4: #7A6A5E;
+  --chart-5: #E3A27A;
+  --sidebar: var(--od-surface);
+  --sidebar-foreground: var(--od-text);
+  --sidebar-primary: var(--od-primary-strong);
+  --sidebar-primary-foreground: var(--primary-foreground);
+  --sidebar-accent: var(--accent);
+  --sidebar-accent-foreground: var(--od-text);
+  --sidebar-border: var(--border);
+  --sidebar-ring: var(--ring);
+  --scrim: rgb(42 26 20 / 0.45);
 }
 
 .dark {
-  --background: oklch(0.145 0 0);
-  --foreground: oklch(0.985 0 0);
-  --card: oklch(0.205 0 0);
-  --card-foreground: oklch(0.985 0 0);
-  --popover: oklch(0.205 0 0);
-  --popover-foreground: oklch(0.985 0 0);
-  --primary: oklch(0.922 0 0);
-  --primary-foreground: oklch(0.205 0 0);
-  --secondary: oklch(0.269 0 0);
-  --secondary-foreground: oklch(0.985 0 0);
-  --muted: oklch(0.269 0 0);
-  --muted-foreground: oklch(0.708 0 0);
-  --accent: oklch(0.269 0 0);
-  --accent-foreground: oklch(0.985 0 0);
-  --destructive: oklch(0.704 0.191 22.216);
-  --border: oklch(1 0 0 / 10%);
-  --input: oklch(1 0 0 / 15%);
-  --ring: oklch(0.556 0 0);
-  --chart-1: oklch(0.488 0.243 264.376);
-  --chart-2: oklch(0.696 0.17 162.48);
-  --chart-3: oklch(0.769 0.188 70.08);
-  --chart-4: oklch(0.627 0.265 303.9);
-  --chart-5: oklch(0.645 0.246 16.439);
-  --sidebar: oklch(0.205 0 0);
-  --sidebar-foreground: oklch(0.985 0 0);
-  --sidebar-primary: oklch(0.488 0.243 264.376);
-  --sidebar-primary-foreground: oklch(0.985 0 0);
-  --sidebar-accent: oklch(0.269 0 0);
-  --sidebar-accent-foreground: oklch(0.985 0 0);
-  --sidebar-border: oklch(1 0 0 / 10%);
-  --sidebar-ring: oklch(0.556 0 0);
+  color-scheme: dark;
+
+  /* Raw palette */
+  --od-bg: #1C110D;
+  --od-surface: #2A1A14;
+  --od-text: #F3EBE0;
+  --od-muted: #B8A99A;
+  --od-primary: #F07A35;
+  --od-primary-strong: #F07A35;
+  --od-secondary: #8A5239;
+  --od-secondary-text: #B87454;
+  --od-accent: #8FA3BF;
+
+  /* Mapping values that differ in dark (this block comes after the shared mapping). */
+  --primary-foreground: #1C110D;
+  --secondary-foreground: #F3EBE0;
+  --muted: #33221B;
+  --accent: color-mix(in srgb, var(--od-accent) 16%, var(--od-surface));
+  --destructive: #F2B8B5;
+  --destructive-foreground: #601410;
+  --scrim: rgb(0 0 0 / 0.6);
+  --border: #3D2A21;
+  --input: #78675B;
+  --chart-1: #F07A35;
+  --chart-2: #B36B4A;
+  --chart-3: #8FA3BF;
+  --chart-4: #B8A99A;
+  --chart-5: #F5B98F;
 }
 
 @layer base {
   * {
     @apply border-border outline-ring/50;
   }
+
   body {
     @apply bg-background text-foreground text-body;
   }
@@ -158,9 +191,9 @@
   line-height: 2.75rem;
   font-weight: 800;
   letter-spacing: -0.03em;
-  @media (width >= 48rem) {
+
+  @media (width >=48rem) {
     font-size: 3.5rem;
     line-height: 3.75rem;
   }
 }
-
