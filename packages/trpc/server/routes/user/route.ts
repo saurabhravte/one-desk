@@ -1,4 +1,9 @@
-import { deleteAccountInputSchema, okSchema } from "@repo/services/user/model";
+import {
+  deleteAccountInputSchema,
+  okSchema,
+  syncTimeZoneInputSchema,
+  syncTimeZoneOutputSchema,
+} from "@repo/services/user/model";
 import { zodUndefinedModel } from "../../schema";
 import { userService } from "../../services";
 import { protectedProcedure, rateLimitedProcedure, router } from "../../trpc";
@@ -17,6 +22,13 @@ export const userRouter = router({
       await userService.touch(ctx.auth.userId);
       return { ok: true as const };
     }),
+
+  /** The browser's time zone, sent once per session; stored only when it changed. */
+  syncTimeZone: protectedProcedure
+    .meta({ openapi: { method: "POST", path: getPath("/time-zone"), tags: TAGS, protect: true } })
+    .input(syncTimeZoneInputSchema)
+    .output(syncTimeZoneOutputSchema)
+    .mutation(({ ctx, input }) => userService.syncTimeZone(ctx.auth.userId, input.timeZone)),
 
   /** Deletes the account and all its data, here and at Clerk. */
   deleteAccount: rateLimitedProcedure("sensitive")

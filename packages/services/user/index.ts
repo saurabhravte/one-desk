@@ -2,7 +2,7 @@
  * UserService: tenant resolution from a verified Clerk id, profile, last-seen touch,
  * Clerk profile sync (webhooks) and account deletion (ARCHITECTURE §13).
  */
-import { and, eq, inArray, isNull, lt, or, sql, systemDb, type Tx } from "@repo/database";
+import { and, eq, inArray, isNull, lt, ne, or, sql, systemDb, type Tx } from "@repo/database";
 import {
   corsairAccountsTable,
   corsairEntitiesTable,
@@ -12,14 +12,11 @@ import {
   usersTable,
 } from "@repo/database/schema";
 import { logger } from "@repo/logger";
-import {
-  deleteClerkUser,
-  getClerkUser,
-  type ClerkUserProfile,
-} from "../clients/clerk";
+import { deleteClerkUser, getClerkUser, type ClerkUserProfile } from "../clients/clerk";
 import { withSystemTx, withUserTx } from "../utils/db-context";
-import { ConflictError, NotFoundError } from "../utils/errors";
-import type { UserProfile } from "./model";
+import { isValidTimeZone } from "../utils/dates";
+import { ConflictError, NotFoundError, ValidationError } from "../utils/errors";
+import type { SyncTimeZoneOutput, UserProfile } from "./model";
 
 export type ResolvedUser = { userId: string; role: "user" | "admin" };
 
@@ -129,10 +126,30 @@ class UserService {
         .where(
           and(
             eq(usersTable.id, userId),
-            or(isNull(usersTable.lastSeenAt), lt(usersTable.lastSeenAt, sql`now() - interval '1 minute'`)),
+            or(
+              isNull(usersTable.lastSeenAt),
+              lt(usersTable.lastSeenAt, sql`now() - interval '1 minute'`),
+            ),
           ),
         ),
     );
+  }
+
+  /**
+   * Stores the browser's time zone so greetings, "today" and times match where the
+   * person is (ARCHITECTURE §17: server-authoritative once stored). Writes only when it
+   * differs. Phase 7 adds a manual choice in Settings, which turns this off (T7.5).
+   */
+  async syncTimeZone(userId: string, timeZone: string): Promise<SyncTimeZoneOutput> {
+    if (!isValidTimeZone(timeZone)) throw new ValidationError(`invalid time zone: ${timeZone}`);
+    const updated = await withUserTx(userId, (tx) =>
+      tx
+        .update(userSettingsTable)
+        .set({ timezone: timeZone })
+        .where(and(eq(userSettingsTable.userId, userId), ne(userSettingsTable.timezone, timeZone)))
+        .returning({ timezone: userSettingsTable.timezone }),
+    );
+    return { timeZone, changed: updated.length > 0 };
   }
 
   /**
@@ -183,7 +200,9 @@ class UserService {
       .where(eq(corsairAccountsTable.tenantId, userId));
     await tx.delete(corsairPermissionsTable).where(eq(corsairPermissionsTable.tenantId, userId));
     await tx.delete(corsairEventsTable).where(inArray(corsairEventsTable.accountId, accountIds));
-    await tx.delete(corsairEntitiesTable).where(inArray(corsairEntitiesTable.accountId, accountIds));
+    await tx
+      .delete(corsairEntitiesTable)
+      .where(inArray(corsairEntitiesTable.accountId, accountIds));
     await tx.delete(corsairAccountsTable).where(eq(corsairAccountsTable.tenantId, userId));
     // Feature requests are anonymised and vote counts recomputed here once that
     // module exists (T7.4). Everything else cascades from users.

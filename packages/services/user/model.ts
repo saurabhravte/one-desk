@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { isValidTimeZone } from "../utils/dates";
 
 /** Public profile of the signed-in user. Platform-agnostic (web + future mobile). */
 export const userProfileSchema = z.object({
@@ -21,3 +22,16 @@ export const deleteAccountInputSchema = z.object({
 export type DeleteAccountInput = z.infer<typeof deleteAccountInputSchema>;
 
 export const okSchema = z.object({ ok: z.literal(true) });
+
+/** The browser's IANA time zone (e.g. "Asia/Kolkata"), reported once per session. */
+export const syncTimeZoneInputSchema = z.object({
+  timeZone: z.string().min(1).max(64).refine(isValidTimeZone, { message: "Unknown time zone." }),
+});
+export type SyncTimeZoneInput = z.infer<typeof syncTimeZoneInputSchema>;
+
+export const syncTimeZoneOutputSchema = z.object({
+  timeZone: z.string(),
+  /** false when the stored zone was already this one. */
+  changed: z.boolean(),
+});
+export type SyncTimeZoneOutput = z.infer<typeof syncTimeZoneOutputSchema>;
