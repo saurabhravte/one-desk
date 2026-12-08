@@ -10,18 +10,62 @@
 
 import { Route as rootRouteImport } from "./routes/__root";
 import { Route as IndexRouteImport } from "./routes/index";
+import { Route as AiRouteImport } from "./routes/ai";
+import { Route as CalendarRouteImport } from "./routes/calendar";
+import { Route as ComposeRouteImport } from "./routes/compose";
+import { Route as HistoryRouteImport } from "./routes/history";
+import { Route as IntegrationsRouteImport } from "./routes/integrations";
+import { Route as RequestsRouteImport } from "./routes/requests";
 import { Route as SearchRouteImport } from "./routes/search";
+import { Route as InboxIndexRouteImport } from "./routes/inbox/index";
 import { Route as InboxThreadIdRouteImport } from "./routes/inbox/$threadId";
 import { Route as SettingsIndexRouteImport } from "./routes/settings/index";
+import { Route as SettingsAiKeyRouteImport } from "./routes/settings/ai-key";
+import { Route as SettingsBillingRouteImport } from "./routes/settings/billing";
 
 const IndexRoute = IndexRouteImport.update({
   id: "/",
   path: "/",
   getParentRoute: () => rootRouteImport,
 } as any);
+const AiRoute = AiRouteImport.update({
+  id: "/ai",
+  path: "/ai",
+  getParentRoute: () => rootRouteImport,
+} as any);
+const CalendarRoute = CalendarRouteImport.update({
+  id: "/calendar",
+  path: "/calendar",
+  getParentRoute: () => rootRouteImport,
+} as any);
+const ComposeRoute = ComposeRouteImport.update({
+  id: "/compose",
+  path: "/compose",
+  getParentRoute: () => rootRouteImport,
+} as any);
+const HistoryRoute = HistoryRouteImport.update({
+  id: "/history",
+  path: "/history",
+  getParentRoute: () => rootRouteImport,
+} as any);
+const IntegrationsRoute = IntegrationsRouteImport.update({
+  id: "/integrations",
+  path: "/integrations",
+  getParentRoute: () => rootRouteImport,
+} as any);
+const RequestsRoute = RequestsRouteImport.update({
+  id: "/requests",
+  path: "/requests",
+  getParentRoute: () => rootRouteImport,
+} as any);
 const SearchRoute = SearchRouteImport.update({
   id: "/search",
   path: "/search",
+  getParentRoute: () => rootRouteImport,
+} as any);
+const InboxIndexRoute = InboxIndexRouteImport.update({
+  id: "/inbox/",
+  path: "/inbox/",
   getParentRoute: () => rootRouteImport,
 } as any);
 const InboxThreadIdRoute = InboxThreadIdRouteImport.update({
@@ -34,38 +78,124 @@ const SettingsIndexRoute = SettingsIndexRouteImport.update({
   path: "/settings/",
   getParentRoute: () => rootRouteImport,
 } as any);
+const SettingsAiKeyRoute = SettingsAiKeyRouteImport.update({
+  id: "/settings/ai-key",
+  path: "/settings/ai-key",
+  getParentRoute: () => rootRouteImport,
+} as any);
+const SettingsBillingRoute = SettingsBillingRouteImport.update({
+  id: "/settings/billing",
+  path: "/settings/billing",
+  getParentRoute: () => rootRouteImport,
+} as any);
 
 export interface FileRoutesByFullPath {
   "/": typeof IndexRoute;
+  "/ai": typeof AiRoute;
+  "/calendar": typeof CalendarRoute;
+  "/compose": typeof ComposeRoute;
+  "/history": typeof HistoryRoute;
+  "/integrations": typeof IntegrationsRoute;
+  "/requests": typeof RequestsRoute;
   "/search": typeof SearchRoute;
   "/inbox/$threadId": typeof InboxThreadIdRoute;
+  "/settings/ai-key": typeof SettingsAiKeyRoute;
+  "/settings/billing": typeof SettingsBillingRoute;
+  "/inbox/": typeof InboxIndexRoute;
   "/settings/": typeof SettingsIndexRoute;
 }
 export interface FileRoutesByTo {
   "/": typeof IndexRoute;
+  "/ai": typeof AiRoute;
+  "/calendar": typeof CalendarRoute;
+  "/compose": typeof ComposeRoute;
+  "/history": typeof HistoryRoute;
+  "/integrations": typeof IntegrationsRoute;
+  "/requests": typeof RequestsRoute;
   "/search": typeof SearchRoute;
   "/inbox/$threadId": typeof InboxThreadIdRoute;
+  "/settings/ai-key": typeof SettingsAiKeyRoute;
+  "/settings/billing": typeof SettingsBillingRoute;
+  "/inbox": typeof InboxIndexRoute;
   "/settings": typeof SettingsIndexRoute;
 }
 export interface FileRoutesById {
   __root__: typeof rootRouteImport;
   "/": typeof IndexRoute;
+  "/ai": typeof AiRoute;
+  "/calendar": typeof CalendarRoute;
+  "/compose": typeof ComposeRoute;
+  "/history": typeof HistoryRoute;
+  "/integrations": typeof IntegrationsRoute;
+  "/requests": typeof RequestsRoute;
   "/search": typeof SearchRoute;
   "/inbox/$threadId": typeof InboxThreadIdRoute;
+  "/settings/ai-key": typeof SettingsAiKeyRoute;
+  "/settings/billing": typeof SettingsBillingRoute;
+  "/inbox/": typeof InboxIndexRoute;
   "/settings/": typeof SettingsIndexRoute;
 }
 export interface FileRouteTypes {
   fileRoutesByFullPath: FileRoutesByFullPath;
-  fullPaths: "/" | "/search" | "/inbox/$threadId" | "/settings/";
+  fullPaths:
+    | "/"
+    | "/ai"
+    | "/calendar"
+    | "/compose"
+    | "/history"
+    | "/integrations"
+    | "/requests"
+    | "/search"
+    | "/inbox/$threadId"
+    | "/settings/ai-key"
+    | "/settings/billing"
+    | "/inbox/"
+    | "/settings/";
   fileRoutesByTo: FileRoutesByTo;
-  to: "/" | "/search" | "/inbox/$threadId" | "/settings";
-  id: "__root__" | "/" | "/search" | "/inbox/$threadId" | "/settings/";
+  to:
+    | "/"
+    | "/ai"
+    | "/calendar"
+    | "/compose"
+    | "/history"
+    | "/integrations"
+    | "/requests"
+    | "/search"
+    | "/inbox/$threadId"
+    | "/settings/ai-key"
+    | "/settings/billing"
+    | "/inbox"
+    | "/settings";
+  id:
+    | "__root__"
+    | "/"
+    | "/ai"
+    | "/calendar"
+    | "/compose"
+    | "/history"
+    | "/integrations"
+    | "/requests"
+    | "/search"
+    | "/inbox/$threadId"
+    | "/settings/ai-key"
+    | "/settings/billing"
+    | "/inbox/"
+    | "/settings/";
   fileRoutesById: FileRoutesById;
 }
 export interface RootRouteChildren {
   IndexRoute: typeof IndexRoute;
+  AiRoute: typeof AiRoute;
+  CalendarRoute: typeof CalendarRoute;
+  ComposeRoute: typeof ComposeRoute;
+  HistoryRoute: typeof HistoryRoute;
+  IntegrationsRoute: typeof IntegrationsRoute;
+  RequestsRoute: typeof RequestsRoute;
   SearchRoute: typeof SearchRoute;
   InboxThreadIdRoute: typeof InboxThreadIdRoute;
+  SettingsAiKeyRoute: typeof SettingsAiKeyRoute;
+  SettingsBillingRoute: typeof SettingsBillingRoute;
+  InboxIndexRoute: typeof InboxIndexRoute;
   SettingsIndexRoute: typeof SettingsIndexRoute;
 }
 
@@ -78,11 +208,60 @@ declare module "@tanstack/react-router" {
       preLoaderRoute: typeof IndexRouteImport;
       parentRoute: typeof rootRouteImport;
     };
+    "/ai": {
+      id: "/ai";
+      path: "/ai";
+      fullPath: "/ai";
+      preLoaderRoute: typeof AiRouteImport;
+      parentRoute: typeof rootRouteImport;
+    };
+    "/calendar": {
+      id: "/calendar";
+      path: "/calendar";
+      fullPath: "/calendar";
+      preLoaderRoute: typeof CalendarRouteImport;
+      parentRoute: typeof rootRouteImport;
+    };
+    "/compose": {
+      id: "/compose";
+      path: "/compose";
+      fullPath: "/compose";
+      preLoaderRoute: typeof ComposeRouteImport;
+      parentRoute: typeof rootRouteImport;
+    };
+    "/history": {
+      id: "/history";
+      path: "/history";
+      fullPath: "/history";
+      preLoaderRoute: typeof HistoryRouteImport;
+      parentRoute: typeof rootRouteImport;
+    };
+    "/integrations": {
+      id: "/integrations";
+      path: "/integrations";
+      fullPath: "/integrations";
+      preLoaderRoute: typeof IntegrationsRouteImport;
+      parentRoute: typeof rootRouteImport;
+    };
+    "/requests": {
+      id: "/requests";
+      path: "/requests";
+      fullPath: "/requests";
+      preLoaderRoute: typeof RequestsRouteImport;
+      parentRoute: typeof rootRouteImport;
+    };
     "/search": {
       id: "/search";
       path: "/search";
       fullPath: "/search";
       preLoaderRoute: typeof SearchRouteImport;
+      parentRoute: typeof rootRouteImport;
+    };
+    "/inbox/": {
+      id: "/inbox/";
+      path: "/inbox";
+      fullPath: "/inbox/";
+      preLoaderRoute: typeof InboxIndexRouteImport;
       parentRoute: typeof rootRouteImport;
     };
     "/inbox/$threadId": {
@@ -99,13 +278,36 @@ declare module "@tanstack/react-router" {
       preLoaderRoute: typeof SettingsIndexRouteImport;
       parentRoute: typeof rootRouteImport;
     };
+    "/settings/ai-key": {
+      id: "/settings/ai-key";
+      path: "/settings/ai-key";
+      fullPath: "/settings/ai-key";
+      preLoaderRoute: typeof SettingsAiKeyRouteImport;
+      parentRoute: typeof rootRouteImport;
+    };
+    "/settings/billing": {
+      id: "/settings/billing";
+      path: "/settings/billing";
+      fullPath: "/settings/billing";
+      preLoaderRoute: typeof SettingsBillingRouteImport;
+      parentRoute: typeof rootRouteImport;
+    };
   }
 }
 
 const rootRouteChildren: RootRouteChildren = {
   IndexRoute: IndexRoute,
+  AiRoute: AiRoute,
+  CalendarRoute: CalendarRoute,
+  ComposeRoute: ComposeRoute,
+  HistoryRoute: HistoryRoute,
+  IntegrationsRoute: IntegrationsRoute,
+  RequestsRoute: RequestsRoute,
   SearchRoute: SearchRoute,
   InboxThreadIdRoute: InboxThreadIdRoute,
+  SettingsAiKeyRoute: SettingsAiKeyRoute,
+  SettingsBillingRoute: SettingsBillingRoute,
+  InboxIndexRoute: InboxIndexRoute,
   SettingsIndexRoute: SettingsIndexRoute,
 };
 export const routeTree = rootRouteImport
