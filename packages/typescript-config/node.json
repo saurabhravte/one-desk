@@ -1,0 +1,13 @@
+{
+  "$schema": "https://json.schemastore.org/tsconfig",
+  "display": "Node JS",
+  "extends": "./base.json",
+  "compilerOptions": {
+    "moduleResolution": "bundler",
+    "module": "CommonJS",
+    "types": ["node"],
+    "declaration": false,
+    "declarationMap": false
+  }
+}
+

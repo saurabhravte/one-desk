@@ -1,0 +1,32 @@
+{
+  "name": "@repo/database",
+  "version": "1.0.0",
+  "scripts": {
+    "db:init": "dotenv run -q -- tsx scripts/init-db.ts",
+    "db:generate": "dotenv run -q -- drizzle-kit generate",
+    "db:migrate": "dotenv run -q -- drizzle-kit migrate",
+    "db:check": "dotenv run -q -- tsx scripts/check-schema.ts",
+    "db:seed": "dotenv run -q -- tsx scripts/seed.ts",
+    "dev": "dotenv run -q -- drizzle-kit studio",
+    "check-types": "tsc --noEmit",
+    "test": "vitest run"
+  },
+  "devDependencies": {
+    "@repo/eslint-config": "workspace:*",
+    "@repo/typescript-config": "workspace:*",
+    "@types/node": "^26.6.11",
+    "@types/pg": "^8.23.1",
+    "drizzle-kit": "0.31.11",
+    "tsx": "^4.23.15",
+    "typescript": "6.0.3",
+    "vite": "^8.4.1",
+    "vitest": "^5.1.2"
+  },
+  "dependencies": {
+    "@repo/logger": "workspace:*",
+    "dotenv": "^18.0.10",
+    "drizzle-orm": "0.45.4",
+    "pg": "^8.23.1",
+    "zod": "^4.6.7"
+  }
+}

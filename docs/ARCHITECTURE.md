@@ -1,0 +1,618 @@
+# Architecture
+
+> Status: Revision 3 (2026-12-07). Step A sync: contradictions listed in the 2026-12-07 brief fixed, Corsair re-verified against the `corsair@0.2.63` package source, starter facts corrected (§14c), cross-platform rules added (§17). Q18–Q22 decided on 2026-12-07 (recommended defaults; TRACKER).
+> Revision 2 (2026-11-01) was built on facts verified on 2026-10-27 from docs.corsair.dev, the published `@corsair-dev/*` npm packages, Clerk docs and the EvilCharts registry.
+
+## 1. System overview
+
+```mermaid
+flowchart LR
+  subgraph Browser
+    PUB[Next.js public pages<br/>/, /how-it-works, /sign-in, /sign-up]
+    SPA[TanStack Router SPA<br/>/app/*]
+  end
+  subgraph Web["apps/web (Next.js)"]
+    MW[Clerk middleware<br/>protects /app/*]
+  end
+  subgraph API["apps/api (Express 5)"]
+    SEC[helmet + CORS + rate limit]
+    TRPC[tRPC 11 router<br/>+ OpenAPI / Scalar]
+    WH[/webhooks/clerk, /webhooks/razorpay<br/>/api/corsair delivery/]
+    JOBS[Background jobs<br/>backfill, embed, classify,<br/>watch renewal, undo-send]
+  end
+  subgraph PKG["packages/*"]
+    SVC[services: one module per feature]
+    CL[services/clients: Corsair, Clerk, OpenAI,<br/>Gemini, Anthropic, Razorpay]
+    DB[(Postgres 17 + pgvector<br/>app tables + corsair_* tables)]
+  end
+  CLERK[(Clerk)]
+  HUB[(Corsair Hub<br/>connect pages, OAuth relay)]
+  G[(Google APIs / Slack / GitHub / Jira)]
+  LLM[(OpenAI / Gemini / Anthropic)]
+  RZ[(Razorpay)]
+
+  PUB --> MW --> SPA
+  SPA -- "Bearer JWT (tRPC)" --> SEC --> TRPC --> SVC --> DB
+  SVC --> CL
+  CL --> G
+  CL --> LLM
+  CL --> CLERK
+  CL --> RZ
+  RZ -- signed webhook --> WH
+  TRPC -- "SSE: realtime.events" --> SPA
+  SPA -- sign-in --> CLERK
+  CLERK -- svix webhook --> WH
+  HUB -- signed delivery --> WH
+  G -- webhooks / PubSub --> HUB --> WH
+  WH --> SVC
+  JOBS --> SVC
+```
+
+Key principles:
+1. **Business logic lives only in `packages/services/<module>`.** `apps/api` is a shell; tRPC routes are thin.
+2. **Every service method takes `userId` from the tRPC context**, never from input.
+3. **Vendors only through `packages/services/clients/*`.**
+4. **UI reads our Postgres tables**, never third-party APIs, so lists render instantly.
+
+## 2. Module map
+
+| Module | DB model | Service | Client(s) | tRPC route | Web hooks / UI | Route |
+|---|---|---|---|---|---|---|
+| `user` | `users` | profile, upsertFromClerk, touch (`last_seen_at`), deleteAccount | clerk | `user.*` | `hooks/api/user.ts` | — |
+| `auth` | — | session info, session list/revoke | clerk | `auth.me`, `auth.sessions`, `auth.revokeSession` | `components/auth/*` | `(auth)` |
+| `integrations` | `connected_accounts` | connect link, status, disconnect, guides | corsair | `integrations.*` | `components/integrations/*` | `/app/integrations` |
+| `gmail` | `emails`, `email_priority` | list/get/send/reply/archive/labels/drafts, sync, projection | corsair | `gmail.*` | `components/gmail/*` | `/app/inbox`, `/app/inbox/$threadId`, `/app/compose` |
+| `calendar` | `calendar_events` | list/create/update/delete, Meet link, sync | corsair | `calendar.*` | `components/calendar/*` | `/app/calendar` |
+| `drive` | — (Corsair cache) | list/search/open | corsair | `drive.*` | `components/drive/*` | in integrations + AI |
+| `sheets` | — | list/read/append | corsair | `sheets.*` | `components/sheets/*` | " |
+| `docs` | — | list/read/create | corsair | `docs.*` | `components/docs/*` | " |
+| `meet` | — | create space, recent records | corsair | `meet.*` | `components/meet/*` | " |
+| `slack` | — | channels, messages, post | corsair | `slack.*` | `components/slack/*` | " |
+| `github` | — | issues/PRs, create issue | corsair | `github.*` | `components/github/*` | " |
+| `jira` | — | issues, create/transition | corsair | `jira.*` | `components/jira/*` | " |
+| `ai` | `ai_keys`, `agent_sessions`, `agent_messages`, `ai_provider_catalog` | keys (BYOK: OpenAI, Gemini, Anthropic), key check, priority classifier, agent loop, follow-up limiter | openai, gemini, anthropic, corsair | `ai.*` | `components/ai/*` | `/app/ai`, `/app/settings/ai-key` |
+| `dashboard` | `quotes` | greeting context, daily quote, missed/incoming/upcoming summary, overview search | — (reads gmail/calendar services) | `dashboard.*` | `components/dashboard/*` | `/app` (index) |
+| `billing` | `plan_limits`, `ai_usage`, `subscriptions`, `payments` | plans, Razorpay subscription create/cancel, webhook handling, usage metering + limit checks | razorpay | `billing.*` | `components/billing/*` | `/app/settings/billing` |
+| `search` | `embeddings` | friendly-filter → Gmail query, local FTS, vector search, hybrid merge | corsair, openai/gemini (embeddings) | `search.*` | `components/search/*` | `/app/search` |
+| `history` | `history_log` | log, list, stats, undo | — | `history.*` | `components/history/*` | `/app/history` |
+| `feature-requests` | `feature_requests`, `feature_votes` | create, vote, list, set status (admin) | — | `featureRequests.*` | `components/feature-requests/*` | `/app/requests` |
+| `settings` | `user_settings` | get/update | — | `settings.*` | `components/settings/*` | `/app/settings` |
+| `webhooks` | `webhook_events`, `scheduled_actions` | idempotency, dispatch to modules | corsair, clerk (svix), razorpay | Express routes (not tRPC) | — | — |
+| `realtime` | — | per-user event stream: Postgres `LISTEN/NOTIFY` → tRPC SSE subscription | — | `realtime.events` (subscription) | `hooks/api/realtime.ts` | — |
+
+Shared helpers in `packages/services/utils/`: `crypto.ts` (AES-256-GCM), `pagination.ts` (cursor), `dates.ts` (tz, ranges), `redact.ts` (log redaction), `db-context.ts` (RLS transaction wrapper `withUserTx`), `errors.ts` (`AppError` subclasses), `mime.ts` (RFC 2822 builder).
+
+### 2.1 Module layout (example: `gmail`)
+
+```
+packages/database/models/gmail.ts            # emails, email_priority tables
+packages/services/gmail/model.ts             # zod schemas + types
+packages/services/gmail/index.ts             # GmailService (no HTTP/tRPC)
+packages/services/clients/corsair.ts         # the ONLY place that imports corsair / @corsair-dev/*
+packages/trpc/server/routes/gmail/route.ts   # thin router, generatePath + .meta({ openapi })
+apps/web/hooks/api/gmail.ts                  # React Query hooks
+apps/web/components/gmail/*                  # UI
+apps/web/router/routes/app/inbox/*           # TanStack routes
+```
+
+Adding an integration = new module folder set + one line in `server/index.ts` + one line in `server/services/index.ts` + plugin registration in `clients/corsair.ts`.
+
+## 3. Routing split (Next.js + TanStack Router)
+
+```
+apps/web/app/
+  (landing)/page.tsx                 -> /
+  (landing)/how-it-works/page.tsx    -> /how-it-works
+  (auth)/sign-in/[[...sign-in]]/page.tsx   -> /sign-in, /sign-in/sso-callback, /sign-in/factor-one ...
+  (auth)/sign-up/[[...sign-up]]/page.tsx   -> /sign-up, /sign-up/verify ...
+  (app)/app/[[...slug]]/page.tsx     -> /app and EVERY /app/* path
+apps/web/router/
+  index.tsx          # createRouter({ routeTree, basepath: '/app', context: { queryClient, trpc, auth } })
+  app-root.tsx       # client component mounting <RouterProvider>
+  routeTree.gen.ts   # generated by @tanstack/router-cli
+  routes/            # file-based routes (relative to basepath)
+```
+
+How conflicts are avoided:
+- Next only knows four route groups. The optional catch-all `[[...slug]]` under `app/(app)/app/` owns **all** of `/app` and `/app/**`, so Next never 404s a deep link. Next never routes inside `/app`.
+- That page renders a client component that `dynamic(() => import('~/router/app-root'), { ssr: false })` and mounts `<RouterProvider>`. TanStack Router reads `window.location`, strips `basepath: '/app'`, and resolves its own route tree.
+- Inside the SPA we only use TanStack `<Link>` (with `preload="intent"`). Links out to public pages use plain `<a href>` (full navigation), so the two routers never fight over history.
+- No public Next route lives under `/app`, and no TanStack route lives outside it.
+- **Gotcha:** `@tanstack/router-plugin` supports Vite/Webpack/Rspack/esbuild but not Turbopack, which Next 16 uses. We generate the route tree with `@tanstack/router-cli` (`tsr watch` in `dev`, `tsr generate` in `build`). Recorded in MEMORY.md.
+
+Signed-in routes: `/app` (dashboard, index; landing route after sign-in), `/app/inbox`, `/app/inbox/$threadId`, `/app/compose`, `/app/calendar`, `/app/integrations`, `/app/ai`, `/app/history`, `/app/requests`, `/app/search`, `/app/settings`, `/app/settings/ai-key`, `/app/settings/billing`. Every `/app/*` URL is deep-linkable.
+
+Route guards: the root `/app` route's `beforeLoad` reads Clerk state (`useAuth` passed via router context). No session → `throw redirect({ href: '/sign-in?redirect_url=' + location.href })`. Clerk middleware also protects `/app(.*)` server-side (defence in depth).
+
+Loaders prefetch with `queryClient.ensureQueryData(trpc.<module>.<proc>.queryOptions(...))`, so hover-prefetch (`preload="intent"`) warms React Query before the click.
+
+## 4. Auth and JWT flow
+
+```mermaid
+sequenceDiagram
+  participant U as User
+  participant W as Web (Clerk JS)
+  participant C as Clerk
+  participant A as API (tRPC context)
+  participant D as Postgres
+  U->>W: Sign in (Google or email+password)
+  W->>C: useSignIn / OAuth redirect
+  C-->>W: session (short-lived session JWT, auto-refreshed)
+  W->>W: getToken() per request (Clerk caches + refreshes)
+  W->>A: POST /trpc/... Authorization: Bearer <JWT>
+  A->>A: verifyToken(jwt, {jwtKey, authorizedParties:[WEB_URL], audience?})
+  A->>A: check iss === CLERK_ISSUER, exp/nbf (lib), sub present
+  alt invalid / expired / forged
+    A-->>W: 401 UNAUTHORIZED
+    W->>W: getToken({skipCache:true}) and retry once
+    W-->>U: still 401 -> redirect /sign-in
+  else valid
+    A->>D: lazy upsert users (clerk_id) -> internal uuid
+    A->>A: ctx = { userId, clerkId, sessionId }
+  end
+  C-->>A: webhooks user.created/updated/deleted (Svix-signed)
+```
+
+- Verification uses `@clerk/backend` `verifyToken` with `jwtKey` (networkless PEM). It validates signature, `exp`, `nbf` (5 s skew), `azp` via `authorizedParties`, and `aud` if configured. It has **no issuer option**, so we add an explicit `iss === CLERK_ISSUER` check.
+- We never `jwt.decode` without verifying.
+- `context.ts` stays transport-agnostic: it extracts the bearer token, calls `AuthService.verify()` (in `packages/services/auth`, which uses `clients/clerk.ts`), then `UserService.upsertFromClerk()` (cached per process for 60 s by `clerkId` to avoid a DB write on every call).
+- Custom JWT template **[optional]**: only if we need `email` in the token for the lazy upsert. Default: fetch the Clerk user once on first upsert instead.
+
+## 5. Corsair integration flow
+
+Facts (docs + packages, re-verified against `corsair@0.2.63` on 2026-12-07): `createCorsair({ multiTenancy: true, database, kek, hub, plugins, permissions })`; every call goes through `corsair.withTenant(id)`; Corsair stores credentials (encrypted with its KEK) and synced data in five `corsair_*` tables; `*.api.*` = live call (and upserts cache), `*.db.*` = local read; Hub hosts connect pages/OAuth callbacks and delivers results to our `/api/corsair` route.
+
+- **Tenant ID = our `users.id` (uuid as text).** Never Clerk ID, so Clerk ID changes can't orphan data.
+- Corsair uses its own connection (same database, role `app_corsair`, `CORSAIR_DATABASE_URL`), created in `clients/corsair.ts`, the only file that imports `corsair` / `@corsair-dev/*`. In 0.2 `database` accepts a `pg` Pool, a postgres.js `Sql`, a Kysely instance or better-sqlite3 (corsair now depends on kysely + kysely-postgres-js internally); we keep a `pg` Pool.
+- **Security:** the management handler exposes `GET /tenants` etc. **without auth**. We mount only what Hub needs publicly (delivery at the base path) and reject management subpaths at the Express layer; all management actions (`connect.createLink`, `connectionStatus.get`) go through `corsair.manage.*` in-process from `IntegrationsService`, behind `protectedProcedure`.
+- Mount order: `express.json()` **before** the Corsair route (documented gotcha: otherwise connects hang).
+- **Corsair 0.2 changes that affect us (verified in the package types):**
+  - The top-level `approval` option is renamed `permissions` (old name deprecated). Global options unchanged: `timeout`, `onTimeout`, `mode: 'synchronous' | 'asynchronous'`. Plugin modes are `open | cautious | strict | readonly`; policies `allow | deny | require_approval`.
+  - `manage` gained `disconnect({ plugin, tenantId, account? })`, used by `IntegrationsService.disconnect`.
+  - `withTenant(id, { connectLinks })`: by default a call to an unconnected app mints a connect link and spends the Hub's hourly link allowance. Background jobs pass `{ connectLinks: false }` and get a plain `AuthMissingError`.
+  - `multiAccount` (default off: one account per tenant and plugin) matches our `UNIQUE (user_id, provider)`; keep it off.
+  - `createConnectLink` input is `{ plugin, tenantId, oauthMode?: 'byo' | 'managed', providerName? }`. There is **no per-link return URL**: the Hub sends people back to one project-wide `hub.redirectURL`. **[DECIDED Q18]**: it points at our API route `GET /integrations/return`, which redirects to the `returnTo` saved on the user's pending `connected_accounts` row (validated against the allowlist in §17).
+  - `oauthMode`: `byo` uses our Google OAuth app (Google verification needed for restricted Gmail scopes), `managed` uses Corsair's. **[DECIDED Q22]**: `managed` in development; the production choice is made before launch (TRACKER, Blocked / to verify).
+  - `encryptDataAtRest` (default off) encrypts cached entity documents and event payloads with the account data key; Corsair's own JSON filters and full-text index then can't see plaintext. We read from our projection, so it is **on** **[DECIDED Q20]**.
+  - `hub.tunnel`: a `ck_dev_` key opens its own dev tunnel (frpc) automatically; we set `tunnel: false` **[DECIDED Q21]**, see §7.
+  - `hub.allowWorkflowExecution` evaluates Hub-delivered workflow code in-process. It stays **off** (same reasoning as `run_script`, §9.3). New `chats`, `runs` and `workflows` namespaces are not used.
+
+```mermaid
+sequenceDiagram
+  participant U as User
+  participant SPA
+  participant API as integrations.connect
+  participant CS as Corsair (in-process)
+  participant HUB as Corsair Hub
+  participant G as Google
+  U->>SPA: Click "Connect Gmail"
+  SPA->>API: integrations.createConnectLink({provider:'gmail', returnTo})
+  API->>CS: manage.connect.createLink({plugin:'gmail', tenantId:userId})
+  CS-->>API: { connectUrl, expiresAt }
+  API->>API: check returnTo against allowlist; connected_accounts.status = 'connecting' + returnTo; history log
+  SPA->>HUB: window.location = connectUrl
+  HUB->>G: OAuth consent
+  G-->>HUB: code
+  HUB->>CS: signed POST delivery -> /api/corsair (tokens stored encrypted in OUR DB)
+  HUB-->>API: redirect to hub.redirectURL = GET /integrations/return (project-wide) [DECIDED Q18]
+  API-->>SPA: 302 to the stored returnTo (/app/integrations?connected=gmail, later a mobile deep link)
+  SPA->>API: integrations.status (refetch)
+  API->>CS: manage.connectionStatus.get({tenantId})
+  API->>API: status='connected'; enqueue backfill + webhook subscribe
+```
+
+Plugin registration (single place, `clients/corsair.ts`): `gmail`, `googlecalendar`, `googlemeet`, `googledrive`, `googlesheets`, `googledocs`, `slack`, `github`, `jira`. All nine exist on npm and accept `corsair@0.2.63` as a peer (verified 2026-12-07): gmail 0.1.14, googlecalendar 0.1.11, googlemeet 0.1.3, googledrive 0.1.10, googlesheets 0.1.11, googledocs 0.1.7 (needs corsair ≥ 0.2.13), slack 0.1.14, github 0.1.24, jira 0.1.9. Docs and Meet are still missing from the public catalog page; their endpoints are exercised in Phase 6.
+
+Permissions (Corsair): every plugin uses `mode: 'strict'` (reads allow, writes `require_approval`, destructive `deny`), with explicit overrides for user-initiated UI writes (see §9.3). Global `permissions: { mode: 'asynchronous', timeout: '15m', onTimeout: 'deny' }`.
+
+## 6. Caching and prefetch strategy
+
+Two cache layers:
+
+1. **Corsair cache (`corsair_entities`)** — Corsair's sync engine. Every API call and webhook upserts here automatically. JSONB, keyed by account, no FK to our users, no RLS.
+2. **Our projection (`emails`, `calendar_events`)** — typed, indexed, FK'd, RLS-protected tables that the UI reads. Filled by:
+   - initial **backfill job** on connect (Gmail: last 90 days / 2,000 messages, paged; Calendar: −30 to +180 days),
+   - Corsair **webhook after-hooks** (`webhookHooks.*.after`) → `GmailService.projectMessage()` / `CalendarService.projectEvent()`,
+   - our own **write paths** (send/archive/etc. update the row in the same transaction as the history log).
+
+Why both: you required `emails`/`calendar_events` with `user_id` FKs, composite indexes, priority and embeddings joins, and RLS. Corsair's generic JSONB table cannot provide those. Corsair remains the single sync source; our tables are a projection.
+
+Client side (React Query in `providers/global.tsx`, replacing `staleTime: Infinity`):
+
+| Query | staleTime | gcTime | Notes |
+|---|---|---|---|
+| `gmail.list` | 30 s | 30 min | `placeholderData: keepPreviousData`; infinite query, cursor pagination |
+| `gmail.thread` | 5 min | 30 min | prefetched on row hover / `j`/`k` focus |
+| `calendar.range` | 60 s | 30 min | prefetch adjacent week/month |
+| `integrations.status` | 5 min | 1 h | invalidated after connect |
+| `history.list` / `history.stats` | 30 s | 10 min | |
+| `featureRequests.list` | 60 s | 10 min | |
+| `settings.get`, `auth.me` | 10 min | 1 h | |
+| `search.*` | 0 | 5 min | keyed by normalised filters |
+| defaults | 30 s | 10 min | `refetchOnWindowFocus: true`, `retry: 1` (no retry on 4xx) |
+
+Realtime **[DECIDED: tRPC subscriptions over SSE]**: webhooks update Postgres and publish `{ userId, type: 'gmail.changed' | 'calendar.changed' | 'dashboard.changed' | 'billing.changed' }` via Postgres `LISTEN/NOTIFY` (works across API instances); `realtime.events` (a `protectedProcedure` subscription) streams only the caller's events; the client uses `splitLink` → `httpSubscriptionLink` and invalidates matching queries. EventSource cannot send headers, so the link passes the Clerk JWT via `connectionParams`/query on connect; the server verifies it exactly like the bearer header and re-checks expiry on a 60 s heartbeat (closes the stream when the token expires; the client reconnects with a fresh token).
+
+Prefetch: TanStack loaders + `preload="intent"`; inbox prefetches the first 3 visible threads; calendar prefetches ±1 range. Lists virtualised with `@tanstack/react-virtual`.
+
+Optimistic UI: archive/label/read/star/vote/feature-request update the cache immediately with rollback on error and a react-hot-toast notification with **Undo** (`lib/notify.ts`).
+
+## 7. Webhook flow
+
+```mermaid
+sequenceDiagram
+  participant G as Google (Pub/Sub / Calendar push)
+  participant HUB as Corsair Hub
+  participant API as Express /api/corsair/webhook?t=<webhook_token>
+  participant WS as WebhooksService
+  participant CS as Corsair processWebhook
+  participant M as Gmail/CalendarService
+  participant DB as Postgres
+  G->>HUB: push notification
+  HUB->>API: signed delivery
+  API->>WS: resolve tenant from opaque webhook_token (users.webhook_token)
+  WS->>DB: INSERT webhook_events ON CONFLICT (provider, event_id) DO NOTHING
+  alt duplicate
+    WS-->>API: 200 (skipped)
+  else new
+    WS->>CS: processWebhook(corsair, headers, body, {tenantId:userId})
+    CS->>CS: verify signature, route plugin/action, upsert corsair_entities
+    CS->>M: after-hook -> project into emails / calendar_events
+    M->>DB: tx: upsert row + enqueue classify + embed
+    WS->>DB: webhook_events.status='processed'
+    WS-->>API: 200
+  end
+```
+
+- Tenant in URL is an **opaque random token** (`users.webhook_token`), per Corsair's advice not to expose internal IDs.
+- Clerk webhooks: `POST /webhooks/clerk`, **raw body** (`express.raw`) mounted before `express.json()` for that path, verified with `svix` (`svix-id`, `svix-timestamp`, `svix-signature`), idempotent on `svix-id`.
+- **Gmail specifics (from `@corsair-dev/gmail` source):** real-time Gmail uses `users.watch` on **our Google Cloud Pub/Sub topic**; Hub verifies the Pub/Sub push JWT. Watches expire after ~7 days → `watch-renewal` job (daily). Calendar notification channels also expire → same job.
+- Corsair docs say webhooks are **not guaranteed**. **[DECIDED]** one-off reconciliation sync (incremental, via Gmail `historyId` / Calendar `syncToken`) when the user opens the app after > 15 min away and when an integration is reconnected. No timers.
+- Local testing: ngrok exposes `apps/api` (`ngrok http 8000`), `NGROK_URL` in `.env`; Clerk webhook endpoint points at `${NGROK_URL}/webhooks/clerk`; Hub dev delivery uses the tunnel (Hub docs: signed POST over a tunnel in dev). Steps in README. Corsair 0.2: a `ck_dev_` Hub key opens its own dev tunnel automatically (`hub.tunnel`); we set `tunnel: false` so one ngrok tunnel serves Hub, Clerk and Razorpay **[DECIDED Q21]**.
+
+## 8. Background jobs
+
+Needed for: backfill, priority classification, embeddings, watch renewal, undo-send delay, reconciliation.
+**[DECIDED: pg-boss 12]** Postgres-backed queue in its own `pgboss` schema, started inside `apps/api` with the system DB role; retries, cron schedules (watch renewal daily), singleton keys (one backfill per account).
+
+Jobs are thin wrappers that call service methods with an explicit `userId`.
+
+## 9. AI / agent flow
+
+### 9.1 Providers and keys
+- `clients/openai.ts`, `clients/gemini.ts` behind one `LlmClient` interface (`chat`, `toolCall`, `embed`).
+- `clients/anthropic.ts` added (Anthropic BYOK, from the reference UI).
+- Key resolution **[DECIDED]**: (1) user's own key for the chosen provider (decrypted in memory for the call only; no daily limit) → (2) app OpenAI key **only if `plan='pro'`**, metered against `plan_limits` daily caps → (3) otherwise `AiUnavailableError` → UI shows "Add your AI key" / "Upgrade to Pro". Gemini and Claude BYO keys require Pro.
+- Providers are data, not code: `ai.providers` returns id, display name, key console URL, key prefix hint, plan requirement, allowed models (from `ai_provider_catalog` config table seeded by migration), so the Your AI key page renders entirely from the API.
+- "Check key": a minimal authenticated call per provider (OpenAI `models.list`, Gemini `models.list`, Anthropic `models.list`) with a 5 s timeout; the key is never stored until it passes.
+- Default chat model `AI_MODEL_DEFAULT=gpt-4o-mini`; Gemini default `AI_MODEL_GEMINI=gemini-2.5-flash-lite` (cheap tier; verify current ID in Phase 5). Allowed models are an allowlist in config, so no heavy models can be selected.
+- Embeddings: `text-embedding-3-small` (1536 dims). Gemini users: `gemini-embedding-001` with `outputDimensionality: 1536`. The `embeddings.model` column records which model produced each vector; search only compares vectors from the same model.
+
+### 9.2 Priority classification
+Webhook/backfill → job `classify-email` → `AiService.classifyPriority(userId, emailId)` → LLM with JSON schema output `{ level, reason }` on subject + first 2,000 chars of body (HTML stripped, signatures/quotes trimmed) → `email_priority` upsert → history `priority_assigned` (aggregated, not one row per email; see §11). User overrides set `source='user_override'` and are never re-classified.
+
+### 9.3 Agent chat and the Corsair MCP
+
+**Security finding:** `@corsair-dev/mcp` exposes three generic tools: `list_operations`, `get_schema`, `run_script`. `run_script` executes model-written JavaScript via `new Function('corsair', code)` **inside our API process**. That code can read `process.env` (our `ENCRYPTION_KEY`, `CORSAIR_KEK`, `DATABASE_URL`, Clerk secret) and call `fetch`. The agent reads email bodies, so a malicious email could prompt-inject a `run_script` that exfiltrates secrets.
+
+**[DECIDED: Option A]** Options considered:
+- **A (recommended):** Use the Corsair MCP package for tool discovery and schemas (`buildCorsairToolDefs` / `get_schema` on a **tenant-scoped** `corsair.withTenant(userId)` object), but **do not expose `run_script`**. Instead the agent gets an allowlist of typed tools (`gmail_search`, `gmail_send`, `gmail_reply`, `calendar_find_free_time`, `calendar_create_event`, `drive_search`, `slack_post`, `github_create_issue`, `jira_create_issue`, …) generated from Corsair endpoint input schemas and executed through `tenant.<plugin>.api.*`.
+  - **Corsair 0.2 update [DECIDED Q19]:** core `corsair` now exports `buildCorsairTools(corsair, { operations, tenantId })` (each tool is `{ name, operation, description, schema (zod), execute }`), plus `listOperations`, `getSchema`, `getInputSchema`. With an explicit `operations` allowlist and `tenantId: ctx.userId` this is Option A without installing `@corsair-dev/mcp` (0.1.147 bundles express 4, the MCP SDK and LangChain/Mastra/LlamaIndex adapters). Decided: use the core helpers; `@corsair-dev/mcp` is not installed.
+- **B:** Use `run_script` but execute it in an isolated V8 sandbox (`isolated-vm`) with only a proxied tenant-scoped `corsair` object injected, `runOptions.readonly` for reads, and Corsair permissions gating writes. More moving parts and a native dependency.
+- **C:** Use `run_script` as-is. **Not recommended.**
+
+Confirmation (both A and B), **two steps [DECIDED]**: preview card → Approve → shadcn `alert-dialog` ("Send this email to sam@…?" / "Send invite to 2 people?") → execute. Details: write endpoints are `require_approval` in Corsair permissions. When the agent calls one, Corsair writes a `corsair_permissions` row with frozen args and returns a token. We store the token on the `agent_messages` row, render a **preview card** (recipients, subject, body, time, Meet link), and on **Approve** call `executePermission(corsair, token)` inside a transaction that also writes `history_log`. **Deny** sets status `denied`. User-initiated UI actions (Send button in compose) bypass the agent and call `tenant.gmail.api.messages.send` directly after our own preview + undo-send window; we model these as Corsair overrides `allow` for those endpoints **only when called from the service with `source='user'`** (implemented via two Corsair permission profiles, or by calling the endpoint inside an approved permission we create ourselves — exact mechanism verified in Phase 2).
+
+```mermaid
+sequenceDiagram
+  participant U as User
+  participant SPA as /app/ai
+  participant AI as AiService.agentTurn
+  participant L as LLM (gpt-4o-mini)
+  participant T as Tool layer (tenant-scoped Corsair)
+  participant DB as Postgres
+  U->>SPA: "Invite friend@corsair.dev 9am next Thu + email him"
+  SPA->>AI: ai.sendMessage({sessionId, text})
+  AI->>DB: load session (followup_count), last N messages
+  AI->>L: messages + tools (ask_user only if followup_count < MAX)
+  L-->>AI: tool calls: calendar_create_event, gmail_send
+  AI->>T: execute (write -> require_approval)
+  T-->>AI: pending tokens + frozen args
+  AI->>DB: agent_messages (pending_permission_token), session.status='awaiting_confirmation'
+  AI-->>SPA: preview cards (event + email)
+  U->>SPA: Approve all
+  SPA->>AI: ai.confirm({sessionId, tokens})
+  AI->>T: executePermission(token) x2
+  AI->>DB: tx: history_log x2, session.status='completed'
+  AI-->>SPA: done + links
+```
+
+### 9.4 Follow-up limit (enforced in code)
+- `agent_sessions.followup_count smallint NOT NULL DEFAULT 0 CHECK (followup_count BETWEEN 0 AND 3)`; **[DECIDED]** `AI_MAX_FOLLOWUPS=2` by default (configurable up to 3; the CHECK is the hard ceiling).
+- The model can only ask questions through an `ask_user` tool. When `followup_count >= MAX`, `ask_user` is **removed from the tool list** and the system message says to act with stated assumptions.
+- If the model still replies with a question in plain text after the limit, the server detects it (no tool call + ends with `?` / classifier) and re-prompts once with `tool_choice: 'required'`; if it still fails, it returns a "Here is my best guess" preview built from what is known.
+- Incrementing happens in the same transaction as saving the question; the CHECK constraint makes a 4th question impossible even with a bug.
+- Unit + integration tests cover this (TRACKER T5.6).
+
+## 10. Search flow
+
+```mermaid
+flowchart TB
+  UI[Friendly filters: From, Date range, Has attachment, Label, Unread, free text] --> Z[zod SearchFilters]
+  Z --> Q1[Local: Postgres FTS + filters on emails / calendar_events]
+  Z --> Q2[Vector: embed text -> pgvector HNSW, WHERE user_id, same model]
+  Z --> Q3[Remote: compile to Gmail q -> Corsair gmail.api.messages.list q]
+  Q1 --> M[Reciprocal-rank fusion merge]
+  Q2 --> M
+  Q3 -->|arrives later, merged in| M
+  M --> R[Results list grouped: Emails / Events]
+```
+
+- Friendly filters compile to Gmail operators server-side (`from:`, `after:`/`before:` as epoch seconds, `has:attachment`, `label:`, `is:unread`), with quoting/escaping in one tested function. Users never see operators.
+- Local + vector return first (target < 1 s); remote Gmail results stream in after and are de-duplicated by `external_id` (remote hits outside the cache are also projected into `emails`).
+- Vector search uses pgvector **0.8+** `hnsw.iterative_scan = relaxed_order` so the `user_id` filter does not starve HNSW results; `ef_search` tuned in Phase 8 with a 50k-row benchmark.
+
+## 11. History
+
+`HistoryService.log(tx, userId, entry)` is called **inside the same transaction** as the action it records. Undo support per action:
+
+| Action | Undo |
+|---|---|
+| email archived / labelled / trashed / marked read | Yes (inverse Corsair call) |
+| email sent | Within the undo-send window only (scheduled send is cancelled); after that, No |
+| event created | Yes (deletes event, sends cancellation if invites went out — warned in UI) |
+| event updated | Yes (restore previous snapshot in `undo_payload`) |
+| integration connected / disconnected | No (offer reconnect) |
+| AI actions | As the underlying action |
+| login / settings | No (settings: restore previous value = Yes) |
+
+Bulk events (priority classification of 500 backfilled emails) are logged as **one** aggregated row with counts in `metadata`, so the log stays readable.
+
+## 12. Data model
+
+All app tables: `id uuid PK default gen_random_uuid()`, `created_at timestamptz NOT NULL default now()`, `updated_at timestamptz NOT NULL default now()` (auto-updated by a shared trigger `set_updated_at()`), `user_id uuid NOT NULL REFERENCES users(id) ON DELETE CASCADE` + index on user-owned tables.
+
+### 12.0 Implementation notes (Phase 1, 2026-12-07)
+
+- **Roles and extensions** come from `packages/database/init/01-roles-and-extensions.sql`, run once as a superuser: docker compose mounts it at `/docker-entrypoint-initdb.d`; elsewhere `pnpm --filter @repo/database db:init` (needs `DATABASE_ADMIN_URL`). Dev passwords only; production roles come from your infrastructure.
+- **Migrations** run as `app_migrator`: `0000_extensions_and_helpers` (custom: extensions, `set_updated_at()`, `app_current_user_id()`), `0001_baseline` (generated from `schema.ts`), `0002_security` (custom: triggers, grants, RLS). Hand-written SQL lives only in `--custom` migrations so `db:check` stays meaningful.
+- **RLS** policies use `app_current_user_id()` = `NULLIF(current_setting('app.current_user_id', true), '')::uuid`, because after a transaction-local `set_config` a pooled session keeps `''`.
+- **Least privilege:** `app_user` may only `UPDATE (last_seen_at)` on `users`; profile fields, `plan` and `role` change through system paths (Clerk / Razorpay webhooks). Tenant resolution from a verified token (`clerk_id` → `users.id`) uses `app_system`, like webhooks.
+- **Enums are created with the module that uses them** (Phase 1: `plan`, `user_role`, `theme`, `calendar_view`, `history_action`, `history_source`, `webhook_status`, plus `webhook_provider` (clerk, corsair, razorpay) for `webhook_events.provider`). The rest of §12.1 arrives with its module.
+- `history_log.agent_session_id` gets its FK (`ON DELETE SET NULL`) in the Phase 5 migration that creates `agent_sessions`. `quotes.text` is UNIQUE so the seed is idempotent.
+- `rate_limit_hits` (models/rate-limit.ts): UNLOGGED fixed-window counters for the production rate-limit store; app_system only, no RLS.
+- Shared column helpers: `packages/database/columns.ts` (`idColumn`, `timestamps`, `citext`, base64url token default).
+- **Auth path (T1.22–T1.27):** tRPC context = `{ requestId, getAuth() }`; `getAuth` verifies the bearer token once (AuthService) and resolves `users.id` (UserService, 60 s per-process cache). Webhooks: `apps/api/src/webhooks` (HTTP shell, raw body) → `WebhooksService` (verify → `webhook_events` claim → dispatch → processed/skipped/failed; failed rows are re-claimed on the sender's retry). Account deletion: one `app_system` transaction deletes `corsair_permissions`/`corsair_events`/`corsair_entities`/`corsair_accounts` for the tenant, then the user row (the rest cascades); Clerk's user is deleted after commit.
+- **Tests:** every package with DB tests gets `onedesk_test_<package>`; auth helpers (`signTestSessionToken`, `signTestWebhook`, `installTestAuthEnv`) live in `@repo/services/testing`, config-safe values in `@repo/services/test-env`.
+
+### 12.1 Enums
+`plan` (free, pro) · `user_role` (user, admin) · `theme` (system, light, dark) · `calendar_view` (week, month) · `provider` (gmail, google_calendar, google_meet, google_drive, google_sheets, google_docs, slack, github, jira) · `integration_status` (not_connected, connecting, connected, needs_reconnect, error, disconnected) · `priority_level` (urgent, important, normal, low) · `priority_source` (ai, user_override) · `event_status` (confirmed, tentative, cancelled) · `ai_provider` (openai, gemini, anthropic) · `agent_session_status` (active, awaiting_confirmation, completed, cancelled) · `agent_role` (user, assistant, tool, system) · `history_action` (email_sent, email_replied, email_forwarded, email_archived, email_unarchived, email_labeled, email_unlabeled, email_trashed, email_restored, email_read_changed, draft_saved, event_created, event_updated, event_deleted, invite_sent, ai_session_started, ai_action, priority_assigned, priority_overridden, filter_applied, integration_connected, integration_disconnected, login, logout, session_revoked, settings_changed, ai_key_added, ai_key_removed, feature_requested, undo) · `history_source` (user, ai, system) · `feature_status` (open, planned, done) · `feature_category` (feature, feedback, bug) · `webhook_status` (received, processed, failed, skipped) · `scheduled_action_status` (pending, executed, cancelled, failed) · `subscription_status` (created, authenticated, active, pending, halted, cancelled, completed, expired) · `payment_status` (created, authorized, captured, failed, refunded) · `usage_metric` (ai_chat, ai_classify, ai_embed)
+
+### 12.2 Tables (by model file)
+
+| File | Table | Key columns | Constraints & indexes |
+|---|---|---|---|
+| `models/user.ts` | `users` | clerk_id text, email citext, first_name, last_name, image_url, plan, role, webhook_token text, last_seen_at timestamptz | UNIQUE clerk_id, UNIQUE email, UNIQUE webhook_token. **No password columns.** |
+| `models/settings.ts` | `user_settings` | user_id PK/FK, theme, default_calendar_view (default week), week_starts_on smallint, timezone, undo_send_seconds smallint, shortcuts_enabled bool, custom_shortcuts jsonb, onboarding jsonb | CHECK week_starts_on 0–6; CHECK undo_send_seconds 0–30 |
+| `models/integrations.ts` | `connected_accounts` | user_id, provider, status, account_email, corsair_account_id, scopes text[], last_synced_at, last_webhook_at, watch_expires_at, error_message | UNIQUE (user_id, provider); idx (user_id, status) |
+| `models/gmail.ts` | `emails` | user_id, connected_account_id FK, external_id, thread_id, from_name, from_email, to_recipients jsonb, cc jsonb, subject, snippet, body_text, label_ids text[], is_unread, is_starred, is_archived, has_attachments, received_at, search_tsv tsvector GENERATED | UNIQUE (user_id, external_id); idx (user_id, received_at DESC); idx (user_id, thread_id); GIN label_ids; GIN search_tsv; partial idx (user_id, received_at DESC) WHERE is_unread |
+| `models/gmail.ts` | `email_priority` | email_id PK FK→emails CASCADE, user_id, level, reason, source, model, classified_at | idx (user_id, level) |
+| `models/calendar.ts` | `calendar_events` | user_id, connected_account_id, external_id, calendar_id, title, description, location, start_at, end_at, all_day, timezone, attendees jsonb, organizer_email, meet_url, status, recurrence jsonb, etag | UNIQUE (user_id, external_id); idx (user_id, start_at); CHECK end_at >= start_at |
+| `models/search.ts` | `embeddings` | user_id, email_id FK NULL, event_id FK NULL, model, content_hash, embedding vector(1536) | CHECK exactly one of email_id/event_id; UNIQUE (user_id, email_id, model), UNIQUE (user_id, event_id, model); HNSW (embedding vector_cosine_ops); idx user_id |
+| `models/ai.ts` | `ai_keys` | user_id, provider, ciphertext bytea, iv bytea, auth_tag bytea, key_version smallint, last4, last_used_at | UNIQUE (user_id, provider) |
+| `models/ai.ts` | `agent_sessions` | user_id, title, status, followup_count smallint, provider, model | CHECK followup_count 0–3; idx (user_id, updated_at DESC) |
+| `models/ai.ts` | `agent_messages` | session_id FK CASCADE, user_id, role, content, tool_name, tool_payload jsonb, pending_permission_token | idx (session_id, created_at) |
+| `models/history.ts` | `history_log` | user_id, action, source, summary, entity_type, entity_id, metadata jsonb (redacted), undoable bool, undo_payload jsonb, undone_at, agent_session_id FK SET NULL | idx (user_id, created_at DESC); idx (user_id, action, created_at DESC) |
+| `models/feature-requests.ts` | `feature_requests` | user_id (author, **nullable, ON DELETE SET NULL**), title, description, category, status, vote_count int | CHECK vote_count >= 0; CHECK length(title) 3–120; idx (status, vote_count DESC) |
+| `models/feature-requests.ts` | `feature_votes` | feature_request_id FK CASCADE, user_id | UNIQUE (feature_request_id, user_id) |
+| `models/webhooks.ts` | `webhook_events` | provider, event_id, user_id NULL FK CASCADE, event_type, status, error, processed_at | UNIQUE (provider, event_id); idx (status, created_at) |
+| `models/webhooks.ts` | `scheduled_actions` | user_id, kind (e.g. send_email), payload jsonb (no secrets), run_at, status | idx (status, run_at); idx user_id |
+| `models/dashboard.ts` | `quotes` | text, author, is_active, created_at (global, not user-owned; seeded; admin-editable) | CHECK length(text) 10–280; idx is_active |
+| `models/billing.ts` | `plan_limits` | plan (PK), price_amount int (paise), currency, razorpay_plan_id, ai_chat_per_day, ai_classify_per_day, ai_embed_per_day, byok_providers text[] (global config) | CHECK amounts ≥ 0 |
+| `models/billing.ts` | `ai_usage` | user_id, day date (user's local day), metric, count | UNIQUE (user_id, day, metric); CHECK count ≥ 0 |
+| `models/billing.ts` | `subscriptions` | user_id, razorpay_subscription_id, razorpay_plan_id, status, current_start, current_end, cancel_at_period_end | UNIQUE razorpay_subscription_id; idx (user_id, status) |
+| `models/billing.ts` | `payments` | user_id, subscription_id FK, razorpay_payment_id, amount int, currency, status, method, paid_at | UNIQUE razorpay_payment_id; idx (user_id, paid_at DESC) |
+| `models/ai.ts` | `ai_provider_catalog` | provider (PK), display_name, console_url, key_prefix, required_plan, models jsonb (allowlist), enabled (global config) | — |
+| `models/corsair.ts` | `corsair_integrations`, `corsair_accounts`, `corsair_entities`, `corsair_events`, `corsair_permissions` | exactly Corsair's documented schema | plus our added indexes: corsair_accounts(tenant_id, integration_id), corsair_entities(account_id, entity_type, entity_id), corsair_permissions(token) |
+
+Note on `feature_requests` **[DECIDED: keep, anonymised]**: `user_id` is nullable with `ON DELETE SET NULL`, so a deleted user's requests stay on the board as "Former user". This is the one documented exception to the user-owned CASCADE rule; their votes are still deleted (CASCADE) and `vote_count` is recomputed in the same transaction.
+
+### 12.3 ER diagram
+
+```mermaid
+erDiagram
+  users ||--|| user_settings : has
+  users ||--o{ connected_accounts : connects
+  users ||--o{ emails : owns
+  connected_accounts ||--o{ emails : source
+  emails ||--o| email_priority : classified
+  users ||--o{ calendar_events : owns
+  connected_accounts ||--o{ calendar_events : source
+  users ||--o{ embeddings : owns
+  emails ||--o{ embeddings : embedded
+  calendar_events ||--o{ embeddings : embedded
+  users ||--o{ ai_keys : stores
+  users ||--o{ agent_sessions : chats
+  agent_sessions ||--o{ agent_messages : contains
+  users ||--o{ history_log : records
+  agent_sessions |o--o{ history_log : caused
+  feature_requests ||--o{ feature_votes : receives
+  users ||--o{ feature_votes : casts
+  users |o--o{ webhook_events : about
+  users ||--o{ scheduled_actions : schedules
+  users ||--o{ ai_usage : meters
+  users ||--o{ subscriptions : buys
+  subscriptions ||--o{ payments : bills
+  users |o--o{ feature_requests : "authors (SET NULL)"
+  users ||..o{ corsair_accounts : "tenant_id (text, no FK)"
+  corsair_accounts ||--o{ corsair_entities : syncs
+  corsair_accounts ||--o{ corsair_events : logs
+```
+
+## 13. Multi-tenancy and isolation (defence in depth)
+
+1. **Context:** `userId` only from the verified JWT → DB lookup.
+2. **Services:** every query filters `user_id = $userId` explicitly.
+3. **Postgres RLS (chosen):** `ENABLE` + `FORCE ROW LEVEL SECURITY` on every user-owned table with policy `user_id = current_setting('app.current_user_id', true)::uuid`. `feature_requests` / `feature_votes`: SELECT open to all authenticated users; INSERT/UPDATE/DELETE own rows only; status changes via admin role path.
+   - Each tRPC request runs its DB work through `withUserTx(userId, fn)`, which opens a transaction and runs `SELECT set_config('app.current_user_id', $1, true)` (transaction-local, so pooled connections can't leak it).
+   - Roles: `app_migrator` (owns tables, runs migrations), `app_user` (runtime, subject to RLS), `app_system` (`BYPASSRLS`, used **only** by the webhooks module and jobs before a tenant is resolved, and by account deletion).
+   - Corsair's `corsair_*` tables are **not** under RLS (Corsair's pool doesn't set our variable, and Corsair scopes by `tenant_id` itself). Corsair connects as `app_system`-like role `app_corsair` limited to `corsair_*` tables (GRANTs only on those).
+4. **Corsair:** `withTenant(userId)` enforced at the type level by `multiTenancy: true`.
+5. **Tests:** for every router, user A attempts to read/update/delete user B's IDs → `NOT_FOUND`, and a raw query as `app_user` with A's setting returns zero B rows.
+
+Account deletion (`UserService.deleteAccount`): `app_system` transaction → delete `corsair_permissions/events/entities/accounts` for `tenant_id = userId` (no FK, so explicit) → `DELETE FROM users` (cascades everything else) → Clerk `users.deleteUser(clerkId)` after commit. `user.deleted` webhook is idempotent (no-op if already gone). Tested.
+
+## 14. Security
+See `/docs/SECURITY.md`.
+
+## 14a. Dashboard data flow
+
+```mermaid
+sequenceDiagram
+  participant SPA as /app (dashboard)
+  participant API as dashboard.summary
+  participant DS as DashboardService
+  participant G as GmailService
+  participant C as CalendarService
+  participant DB as Postgres
+  SPA->>API: dashboard.summary()
+  API->>DS: summary(userId)
+  DS->>DB: user_settings.timezone, users.first_name, users.last_seen_at
+  DS->>DS: local hour -> greeting period (morning/afternoon/evening/night)
+  DS->>DB: quote = active quotes ordered by id, index = hash(userId + localDate) mod count
+  par
+    DS->>G: missedSince(userId, last_seen_at), latestUnread(userId, 5)
+    DS->>C: startedSince(userId, last_seen_at), upcoming(userId, 24h)
+  end
+  DS-->>SPA: { greeting, firstName, localTime, quote, missed[], incoming[], upcoming[], stats }
+  SPA->>API: user.touch() on leave/visibility-hidden (updates last_seen_at)
+```
+
+- `dashboard.overview({ q })` powers the `⌘J` palette: same three groups, filtered server-side with FTS; results ≤ 30.
+- `last_seen_at` is updated when the tab is hidden/closed (`visibilitychange` + `sendBeacon`-style tRPC call) and at most once a minute while active, so "missed" means "while you were away".
+- Greeting strings are UI copy (translatable), not data; the quote and every number are data from the API.
+
+## 14b. Billing flow (Razorpay Subscriptions)
+
+```mermaid
+sequenceDiagram
+  participant U as User
+  participant SPA as /app/settings/billing
+  participant API as billing.createSubscription
+  participant RZ as Razorpay
+  participant WH as POST /webhooks/razorpay
+  participant DB as Postgres
+  U->>SPA: Upgrade to Pro
+  SPA->>API: createSubscription()
+  API->>DB: plan_limits(pro).razorpay_plan_id
+  API->>RZ: subscriptions.create(plan_id, notes:{userId})
+  API-->>SPA: subscription_id + NEXT_PUBLIC key id
+  SPA->>RZ: Razorpay Checkout (UPI / card / netbanking)
+  RZ-->>SPA: handler(payment_id, subscription_id, signature)
+  SPA->>API: billing.verifyCheckout(...) (HMAC check -> "pending activation" UI)
+  RZ->>WH: subscription.activated / subscription.charged / payment.captured (signed)
+  WH->>WH: verify X-Razorpay-Signature (HMAC-SHA256 of raw body), idempotency (webhook_events)
+  WH->>DB: tx: subscriptions upsert, payments insert, users.plan='pro', history_log
+  WH-->>SPA: realtime 'billing.changed' -> plan badge updates
+```
+
+- Plan changes **only** from verified webhooks (`subscription.activated`, `.charged`, `.halted`, `.cancelled`, `.completed`); `verifyCheckout` only shows an optimistic "activating…" state.
+- Downgrade on `halted` / `cancelled` at period end → `users.plan='free'`; BYO Gemini/Claude keys are kept but disabled until Pro returns.
+- Usage limits: `BillingService.consume(userId, metric)` increments `ai_usage` in the same transaction as the AI call record; over limit → `RateLimitedError` with a friendly "You've reached today's AI limit" message.
+- Prices and limits live in `plan_limits` (seeded), never in code. Currency INR by default.
+
+## 14c. Starter audit (verified from the real `trpc-monorepo`; corrected 2026-12-07)
+
+| Finding | Action | Status |
+|---|---|---|
+| API is CommonJS, built by tsup; port 8000; `NODE_ENV` enum `development`, `prod` in api and logger | Keep CJS; enum → `development`, `test`, `production` in both (T1.4) | Todo |
+| tsup `noExternal: ["@teachyst"]` (wrong scope): `@repo/*` stays external, so `node dist/index.js` can't run | `noExternal: [/^@repo\//]` (T1.1) | Todo |
+| Strings to rename: "Streamyst" (api `server.ts` ×3, web `layout.tsx`, `page.tsx`), "Stream in Style", "Media Forwarding". No "Chai Forms" string exists | Rename to OneDesk (T1.1) | Todo |
+| `models/user.ts` defines `usersTable` (`full_name`, `email_verified`, non-tz timestamps), `schema.ts` re-exports it, `services/env.ts` defines the Google OAuth vars. Rev 2 said the starter didn't typecheck; it **does** (verified) | Google OAuth path removed (T1.2); new users model + baseline migration (T1.12) | Todo |
+| `auth` router **is** registered in `server/index.ts` (Rev 2 said it wasn't); `server/services/index.ts` instantiates `UserService` | Rewrite `auth` with Clerk procedures (T1.2, T1.22) | Todo |
+| `hooks/api/health.ts` is in the brief's tree but missing | Create it following the hook pattern (T1.28) | Todo |
+| `trpc/create-client.ts` uses `credentials: "include"` | Bearer header, no credentials (T1.25) | Todo |
+| Classic `@trpc/react-query` | `@trpc/tanstack-react-query` (`createTRPCContext`: `TRPCProvider`, `useTRPC`) | **Done** (T1.5) |
+| `resizable.tsx` used v3 names with react-resizable-panels 4 | `Group` / `Separator`; vertical styles keyed on the separator's `aria-orientation` | **Done** (T1.5) |
+| Recharts 2.15.4 | Recharts 3.11.3; `chart.tsx` tooltip/legend types migrated | **Done** (T1.5) |
+| `apps/api` lint script had no ESLint config or dependency | `apps/api/eslint.config.mjs` reusing `@repo/eslint-config/base` | **Done** (T1.5) |
+| Sidebar skeleton used `Math.random()` during render (hydration mismatch); carousel never unsubscribed `reInit` | Fixed while resolving eslint-plugin-react-hooks 7 findings | **Done** (T1.5) |
+| `setup.sh` copies a missing `.env.example`; hard-links `.env` with `link` | `.env.example`; `ln -s` with absolute path; docker + migrate + seed (T1.3) | Todo |
+| `docker-compose.yml` uses `postgres:15` | `pgvector/pgvector:pg17` + roles init script (T1.11) | Todo |
+| `<html className="dark">` hard-coded while ThemeProvider `defaultTheme="light"` | `system` default, no hard-coded class (T1.8) | Todo |
+| QueryClient `staleTime: Infinity` | Per-query defaults (T1.30) | Todo |
+| Prettier `tabWidth: 2`, `printWidth: 100`, double quotes, semicolons, `trailingComma: "all"`, `arrowParens: "always"` (Rev 2 said tabWidth 4: wrong) | Keep; never reformat untouched files (shadcn files have no semicolons and stay that way) | — |
+| Root `packageManager: pnpm@9.0.0` (Rev 2 said 12.3.4: wrong), `engines.node >=18` | `pnpm@12.26.0`, `engines.node >=26.0.0` | **Done** (T1.5) |
+| Binary assets (`app/favicon.ico`, `app/fonts/Geist*.woff`) were not in the shared dump | Copy from the original repo; Geist is replaced by Manrope in T1.6 | Blocked (user copies files) |
+
+## 15. Deployment
+
+- `docker-compose.yml`: `pgvector/pgvector:pg17` (pgvector ≥ 0.8), healthcheck, volume, init script creating roles.
+- API: **Node 26 LTS** ("Lithium"; 26.14.0 is the current LTS release on 2026-12-07; pnpm 12.26.0), built with tsup as one bundle (`noExternal: [/^@repo\//, /.*/]`: workspace packages and their dependencies, because pnpm's isolated layout can't resolve them from `dist`; native optional modules stay external), `NODE_ENV` ∈ development|test|production. Graceful shutdown: stop accepting, drain HTTP, stop pg-boss, `pool.end()`.
+- Web: Next.js build (any Node host or Vercel). `NEXT_PUBLIC_*` only for publishable values.
+- Migrations: `pnpm db:migrate` in release step; `pnpm db:check` in CI.
+- CI: typecheck, lint, test (with a Postgres service container), `db:check`, build.
+- Production must set Corsair Hub **production** keys (`ck_prod_…`) and the production delivery URL in the Hub dashboard.
+- Google OAuth verification (restricted Gmail scopes) needed before public launch.
+
+## 16. Environment variables
+
+| Variable | Where | Purpose |
+|---|---|---|
+| `NODE_ENV` | api, web, logger | development / test / production |
+| `WEB_URL` | api | CORS allow-origin + Clerk `authorizedParties` + connect `returnTo` allowlist |
+| `MOBILE_DEEP_LINK_SCHEME` | api | optional; future mobile `returnTo` allowlist (§17) |
+| `BASE_URL` | api | existing starter var; public API base for OpenAPI |
+| `API_URL` / `NEXT_PUBLIC_API_URL` | web | tRPC endpoint |
+| `PORT` | api | default 8000 (starter default) |
+| `TRUST_PROXY` | api | Express `trust proxy` hop count (0 = direct; 1 behind one load balancer) |
+| `DATABASE_URL` | database, api | runtime role `app_user` |
+| `DATABASE_SYSTEM_URL` | api | `app_system` (webhooks, jobs, account deletion) |
+| `DATABASE_MIGRATION_URL` | database | `app_migrator` for drizzle-kit |
+| `CORSAIR_DATABASE_URL` | api | `app_corsair` role for Corsair's pool |
+| `DB_POOL_MAX`, `DB_IDLE_TIMEOUT_MS`, `DB_STATEMENT_TIMEOUT_MS`, `DB_CONNECTION_TIMEOUT_MS` | database | pool tuning (defaults 10 / 30 s / 15 s / 5 s) |
+| `DATABASE_ADMIN_URL` | database (dev/CI) | superuser URL for `db:init` (roles + extensions); not used at runtime |
+| `TEST_DATABASE_ADMIN_URL` | tests | superuser URL to the `postgres` database; tests create `onedesk_test_<package>` |
+| `NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY` | web | Clerk |
+| `CLERK_SECRET_KEY` | web, api | Clerk backend API |
+| `CLERK_JWT_KEY` | api | PEM public key for networkless verification |
+| `CLERK_ISSUER` | api | expected `iss` |
+| `CLERK_JWT_AUDIENCE` | api | optional `aud` check |
+| `CLERK_WEBHOOK_SIGNING_SECRET` | api | Svix secret |
+| `NEXT_PUBLIC_CLERK_SIGN_IN_URL` / `_SIGN_UP_URL` | web | `/sign-in`, `/sign-up` |
+| `CORSAIR_KEK` | api | Corsair's key-encryption key |
+| `CORSAIR_API_KEY` | api | Hub project key (`ck_dev_…` / `ck_prod_…`) |
+| `CORSAIR_SIGNING_SECRET` | api | Hub delivery signature |
+| `GOOGLE_PUBSUB_TOPIC` | api | Gmail watch topic (`projects/…/topics/…`) |
+| `OPENAI_API_KEY` | api | app default key |
+| `AI_MODEL_DEFAULT` | api | `gpt-4o-mini` |
+| `AI_MODEL_GEMINI` | api | cheap Gemini model ID |
+| `AI_EMBEDDING_MODEL` | api | `text-embedding-3-small` |
+| `AI_MAX_FOLLOWUPS` | api | 2 or 3 (CHECK caps at 3) |
+| `ENCRYPTION_KEY` | api (services) | base64 32-byte AES-256-GCM key (current); `openssl rand -base64 32` |
+| `ENCRYPTION_KEY_VERSION` | api | integer version of the current key |
+| `ENCRYPTION_KEYS_PREVIOUS` | api | `version:base64,…` for decrypt-only during rotation |
+| `RAZORPAY_KEY_ID` / `RAZORPAY_KEY_SECRET` | api | Razorpay server SDK (test keys `rzp_test_…` in dev) |
+| `NEXT_PUBLIC_RAZORPAY_KEY_ID` | web | Checkout (publishable key id only) |
+| `RAZORPAY_WEBHOOK_SECRET` | api | verifies `X-Razorpay-Signature` |
+| `SCALAR_DOCS_ENABLED` | api | `true` in dev; default `false` in production |
+| `NGROK_URL` | api (dev) | public tunnel URL for webhooks |
+| `NGROK_AUTHTOKEN` | dev | ngrok CLI |
+| `RATE_LIMIT_*` | api | per-group limits (SECURITY §7): `AI_PER_MIN`, `AI_PER_DAY`, `AI_CLASSIFY_PER_MIN`, `SEARCH_PER_MIN`, `SEND_PER_MIN`, `SENSITIVE_PER_MIN`, `WEBHOOK_PER_MIN`, `DEFAULT_PER_MIN`, plus `IP_PER_MIN` (per-IP safety net in front of /trpc and /api, default 1000) |
+| `LOGGER_LEVEL` | logger | existing starter name (`error` / `debug` / `info`); Rev 2 wrote `LOG_LEVEL` |
+
+Removed with the custom Google OAuth path (T1.2): `GOOGLE_OAUTH_CLIENT_ID`, `GOOGLE_OAUTH_CLIENT_SECRET`, `GOOGLE_OAUTH_REDIRECT_URI`.
+
+## 17. Cross-platform readiness (mobile app later)
+
+The web app ships first; a mobile app (likely React Native / Expo) comes later and must reuse the backend and shared logic without rewrites.
+
+1. **Business logic only in `packages/services`.** Contracts (zod schemas in `packages/services/*/model.ts`, router types from `@repo/trpc/client`) are platform-agnostic: nothing a client imports may use `next/*`, `react-dom`, `window` / `document` / `localStorage` or Node-only APIs. Server-only code stays in services and clients.
+2. **Bearer-token auth only** (Clerk session JWT in `Authorization`), no cookies to the API. Clerk's Expo SDK has the same `getToken()`.
+3. **Two equal API surfaces:** tRPC (web and a future RN client) and REST via trpc-to-openapi at `/api`. Every procedure has `.meta({ openapi })` and a zod `.output()`.
+4. **Configurable connect redirects:** `integrations.createConnectLink` takes a `returnTo` that must match an allowlist (`WEB_URL` origins + optional `MOBILE_DEEP_LINK_SCHEME`). No hard-coded web URL inside services. With Corsair 0.2's project-wide redirect this goes through `GET /integrations/return` (§5, **[DECIDED Q18]**).
+5. **Realtime uses a standard protocol:** SSE via tRPC subscriptions (RN uses an EventSource polyfill). Payloads are only `{ userId, type }`.
+6. **Design tokens as data:** palette, type scale and spacing are tables in DESIGN.md and CSS variables, so a mobile theme can mirror them.
+7. **No UI-only rules:** plan gating, follow-up limits, confirmation tokens and usage caps are enforced server-side.
+8. **Server-authoritative time:** the user's IANA time zone lives in `user_settings.timezone`.
+9. **No `apps/mobile` yet** (a new top-level app needs approval). Mobile-readiness checks are part of the Phase 9 security/QA review (TRACKER T9.8).

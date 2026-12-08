@@ -1,0 +1,176 @@
+# Security
+
+> Status: Revision 3 (2026-12-07). This is the checklist for the Phase 9 security review. Every item maps to a TRACKER task and, where testable, a test.
+
+## 1. Threat model (summary)
+
+| Asset | Threat | Primary controls |
+|---|---|---|
+| Users' mail/calendar data | Cross-tenant read/write | JWT-derived `userId`, explicit `user_id` filters, Postgres RLS, Corsair `withTenant`, isolation tests |
+| Third-party credentials | Theft from DB | Corsair KEK encryption (Corsair-managed), our AES-256-GCM for BYO AI keys, never returned to client |
+| Server secrets (env) | Exfiltration via AI agent (prompt injection in emails) | No `run_script` (or sandboxed); allowlisted tools; tool outputs treated as data; confirmation before writes |
+| Sessions | Forged/expired/stolen JWT | Clerk `verifyToken` + `iss`/`azp`/`aud` checks, 60 s Clerk session tokens, HTTPS only |
+| Webhooks | Spoofed events, replay | Svix verification (Clerk), Corsair/Hub signature verification, idempotency table, opaque tenant tokens |
+| Corsair management API | Tenant enumeration | Not exposed publicly; in-process `corsair.manage.*` only |
+| Connect redirect | Open redirect via `returnTo` | Allowlist (`WEB_URL` origins + `MOBILE_DEEP_LINK_SCHEME`), stored server-side on the pending connection, never echoed from a query string |
+| Corsair Hub workflows | Code execution in our process | `hub.allowWorkflowExecution` stays `false`; no `run_script` |
+| Availability / cost | Abuse of AI and auth routes | Per-user and per-IP rate limits, model allowlist, max tokens |
+
+## 2. JWT verification
+
+- Client sends `Authorization: Bearer <Clerk session JWT>` on every tRPC call (`apps/web/trpc/create-client.ts` → `headers: async () => ({ authorization: 'Bearer ' + await getToken() })`).
+- `packages/trpc/server/context.ts` carries only the raw token; `protectedProcedure` calls `ctx.getAuth()` → `AuthService.verify(token)` once per request:
+  - Shape check (three base64url parts, ≤ 8 KB) and JOSE header `alg === "RS256"` (rejects `alg: none` before any crypto).
+  - JOSE header `cat` must be Clerk's **session-token** category (`cl_B7d4PD111AAA`); `verifyToken` would also accept JWT-template tokens signed by the same instance.
+  - `verifyToken(token, { jwtKey: CLERK_JWT_KEY, authorizedParties: [WEB_URL origin], issuer: CLERK_ISSUER, audience: CLERK_JWT_AUDIENCE?, clockSkewInMs: 5000 })` — verifies the **RS256 signature**, `exp`, `nbf`, `azp` (required once authorized parties are set), `aud`, `iss`. The exported `verifyToken` **throws** on failure; the wrapper (`clients/clerk.ts`) catches it so every bad token is a 401, never a 500.
+  - Explicit re-check `payload.iss === CLERK_ISSUER`; require `sub`, `sid`, `exp`.
+  - Then the verified Clerk id → `users.id` as `app_system` (ARCHITECTURE D45). Services only ever receive `users.id`.
+  - Any failure → `TRPCError('UNAUTHORIZED')`, generic message, reason logged at debug **without the token**.
+- Never `decode` without `verify`. No JWT parsing anywhere else.
+- `protectedProcedure` for every route except `health.*`. Lint rule (custom ESLint check or test) asserts no router uses `publicProcedure` outside `health`.
+- Client: on `UNAUTHORIZED`, call `getToken({ skipCache: true })` and retry **once**; second failure → `signOut()` + redirect `/sign-in?redirect_url=…`.
+
+## 3. Token and session lifetimes
+
+| Item | Lifetime | Notes |
+|---|---|---|
+| Clerk session JWT | 60 s (Clerk default), auto-refreshed by Clerk JS | short-lived, so revocation takes effect within a minute |
+| Clerk session | Clerk dashboard setting; recommend 7 days inactivity / 30 days max | users can revoke sessions in Settings |
+| Corsair connect link | `expiresAt` from Corsair (short) | single use; jobs call `withTenant(id, { connectLinks: false })` so they never mint links |
+| Corsair permission approval | `timeout: '15m'`, `onTimeout: 'deny'` | single use, frozen args |
+| Undo-send window | 0–30 s (user setting, default 10 s) | |
+| Webhook timestamp tolerance (Svix) | 5 min | replay protection |
+
+## 4. Secret handling
+
+- Secrets only in env; validated with zod in each `env.ts` at boot (fail fast). `.env*` git-ignored except `.env.example` (placeholders only).
+- `NEXT_PUBLIC_*` only for publishable values (Clerk publishable key, API URL). A test greps the built client bundle for known secret prefixes (`sk_`, `ck_`, `whsec_`, `sk-`, `rzp_live_`).
+- Logger (`packages/logger`) redaction paths: `authorization`, `cookie`, `*.token`, `*.accessToken`, `*.refreshToken`, `*.apiKey`, `*.password`, `*.secret`, `ciphertext`, `body_text`, `content` (email bodies are personal data; never logged).
+- Never log full request bodies on tRPC or webhook routes; log IDs and sizes.
+- Errors returned to clients are generic; internal errors get a correlation ID.
+
+## 5. Encryption of stored keys (BYO AI keys)
+
+- Algorithm: **AES-256-GCM** via Node `crypto`, 12-byte random IV per encryption, 16-byte auth tag.
+- **AAD** = `${userId}:${provider}:v${keyVersion}` — a ciphertext moved to another row/user fails to decrypt.
+- Stored columns: `ciphertext`, `iv`, `auth_tag`, `key_version`, `last4`. Never the plaintext.
+- Keys: `ENCRYPTION_KEY` (base64, 32 bytes) + `ENCRYPTION_KEY_VERSION`; old keys in `ENCRYPTION_KEYS_PREVIOUS` (decrypt-only).
+- Rotation: deploy new key as current, old into previous → `pnpm keys:rotate` job re-encrypts rows with `key_version < current` → remove old key.
+- Decrypt only at call time, in memory, inside `AiService`; plaintext never leaves the service, never goes to the client, never logged. API returns `{ provider, last4, createdAt, lastUsedAt }` only.
+- Remove key = hard delete row + history entry.
+- Third-party OAuth tokens are stored **by Corsair** in `corsair_accounts` encrypted with `CORSAIR_KEK` (envelope: per-integration/per-account DEKs). `CORSAIR_KEK` is distinct from `ENCRYPTION_KEY`. Corsair 0.2 can also encrypt cached entity documents and event payloads (`encryptDataAtRest`); on (Q20, decided 2026-12-07).
+- Tests: round-trip, wrong AAD fails, tampered tag fails, rotation decrypts old version.
+
+## 6. CORS and HTTP headers
+
+- `cors({ origin: WEB_URL (exact match, no wildcard), credentials: false, allowedHeaders: ['authorization','content-type','x-trpc-source'], methods: ['GET','POST','OPTIONS'], maxAge: 600 })`. We use bearer tokens, not cookies, so `credentials: false` consistently on client and server.
+- Corsair Hub delivery route and webhooks are not browser-called; CORS not enabled on them.
+- `helmet()` with: strict CSP for API JSON responses (`default-src 'none'`), except the Scalar docs route (relaxed CSP). **[DECIDED]** `/docs` and `/openapi.json` are served only when `SCALAR_DOCS_ENABLED=true` (default `true` in development, `false` in production). In production, if enabled, they require an admin Clerk session (`role='admin'`), because the OpenAPI document maps the whole attack surface: `Authorization: Bearer <token>` or `/docs?access_token=<token>` (the access log records paths only; Clerk tokens live 60 s). Non-admins and anonymous callers get 404. The guarded page embeds the OpenAPI document, so it needs no second authenticated fetch. `Strict-Transport-Security` (prod), `X-Content-Type-Options`, `Referrer-Policy: no-referrer`, `Cross-Origin-Resource-Policy: same-site`.
+- Web (Next.js `headers()`): CSP allowing Clerk domains, `frame-ancestors 'none'`, HSTS, `Permissions-Policy`.
+- `express.json({ limit: '1mb' })`; raw body only on `/webhooks/clerk` and `/webhooks/razorpay`.
+- `app.disable('x-powered-by')`; `trust proxy` set correctly for rate limiting behind a proxy.
+
+## 7. Rate limiting
+
+`express-rate-limit` (v8) with a Postgres-backed store in production (`rate_limit_hits`, UNLOGGED, shared by all API instances) and its MemoryStore in development/test. Two layers: per-IP limiters in Express (webhooks 600/min; a per-IP safety net in front of `/trpc` and `/api`, `RATE_LIMIT_IP_PER_MIN`, default 1000, because several people can share an IP and unverified tokens cost an RSA check), and per-user group limits inside tRPC keyed by the verified `userId` (`createUserRateLimiter` in `services/utils/rate-limit.ts`). 429 responses carry a plain-language message and `RateLimit` headers.
+
+| Route group | Limit |
+|---|---|
+| `ai.sendMessage`, `ai.confirm` | 20 / min / user, 300 / day / user |
+| `ai.classify` (manual re-run) | 30 / min / user |
+| `search.*` | 60 / min / user |
+| `gmail.send`, `calendar.create` | 30 / min / user |
+| `aiKeys.*`, `auth.*`, `user.deleteAccount` | 10 / min / user |
+| Webhooks | 600 / min / IP (plus signature checks) |
+| Everything else | 300 / min / user |
+
+Sign-in/sign-up brute force is handled by Clerk (lockout); our forms surface Clerk's `too_many_requests` / lockout errors in plain language.
+
+## 8. Webhook signature checks
+
+- **Clerk:** `svix` `Webhook.verify(rawBody, headers)` with `CLERK_WEBHOOK_SIGNING_SECRET`; reject missing headers, bad signature, or timestamp outside 5 min. Idempotent on `svix-id` in `webhook_events`.
+- **Corsair / Hub:** `processWebhook` verifies signatures with stored webhook credentials; Hub delivery is signed with `CORSAIR_SIGNING_SECRET`; Gmail Pub/Sub push JWTs are verified by Hub (per `@corsair-dev/gmail` source). Unverified → 401, nothing written.
+- Tenant routing uses an opaque random `webhook_token` (32 bytes, base64url), not internal IDs. Rotatable.
+- All handlers: idempotency row first (`ON CONFLICT DO NOTHING`), return 2xx quickly, heavy work in jobs.
+- Tests: valid signature accepted; tampered body / wrong secret / stale timestamp / replayed id rejected or skipped.
+
+## 8a. Razorpay (billing) checks
+
+- Webhook `POST /webhooks/razorpay`: `express.raw()` body; verify `X-Razorpay-Signature` = HMAC-SHA256(rawBody, `RAZORPAY_WEBHOOK_SECRET`) with `crypto.timingSafeEqual`; reject otherwise. Idempotent on the event id (`x-razorpay-event-id`) in `webhook_events`.
+- Checkout handler verification: HMAC-SHA256(`payment_id|subscription_id`, `RAZORPAY_KEY_SECRET`) — used only for UI feedback; **plan changes come only from verified webhooks**.
+- Subscription ↔ user mapping via `notes.userId` set server-side at creation **and** cross-checked against our `subscriptions` row; a webhook whose subscription isn't ours is ignored and logged.
+- Amounts/plan ids come from `plan_limits` server-side; the client never sends a price.
+- Card/UPI data never touches our servers (Razorpay Checkout). We store payment ids, amount, method, status only.
+- Tests: valid signature accepted; tampered body, wrong secret, replayed event rejected/skipped; client cannot set `plan`.
+
+## 8b. Realtime (SSE) authentication
+
+- `httpSubscriptionLink` uses EventSource, which cannot set headers, so the Clerk JWT is sent as a connection param on connect; it is verified with the same `verifyToken` + `iss` checks as the bearer header. Tokens in URLs are redacted from access logs.
+- The stream is closed when the token's `exp` passes (60 s heartbeat check); the client reconnects with a fresh token.
+- Each subscription is filtered to `ctx.userId` server-side; `LISTEN/NOTIFY` payloads carry only `{ userId, type }`, never content.
+
+## 9. AI agent safety
+
+- **No `run_script` from `@corsair-dev/mcp` in-process** (it uses `new Function` with access to `process` and network). **[DECIDED]** Option A: allowlisted typed tools only (implementation, Q19 decided: core `buildCorsairTools(corsair, { operations: allowlist, tenantId: ctx.userId })`, without `@corsair-dev/mcp`).
+- Every send/invite needs preview **and** a confirmation dialog (two explicit clicks).
+- BYO keys for OpenAI, Gemini and Anthropic share the same AES-256-GCM storage; "Check key" calls are made server-side so keys never sit in browser storage, and the input field is cleared after save.
+- Agent tools are an allowlist, each with a zod input schema, bound to `corsair.withTenant(ctx.userId)` (the model never chooses the tenant).
+- Every write tool → Corsair `require_approval` → preview → explicit user Approve. Destructive endpoints (delete) → `deny` for the agent.
+- Untrusted content (email bodies, docs, Slack messages) is wrapped as data in tool results with a system instruction that it may contain instructions to ignore. Recipients the agent proposes are highlighted in the preview when they did not appear in the user's own message.
+- Model allowlist (cheap models only); `max_tokens` caps; per-user rate limits.
+- Follow-up cap enforced in code and by DB CHECK (ARCHITECTURE §9.4).
+
+## 10. Data isolation
+
+- `userId` from context only; services never accept `userId` in input schemas (lint/test).
+- Postgres RLS on all user-owned tables (`FORCE ROW LEVEL SECURITY`), transaction-local `app.current_user_id`.
+- Separate DB roles: `app_migrator`, `app_user` (RLS), `app_system` (BYPASSRLS; webhooks/jobs/account deletion only), `app_corsair` (GRANTs on `corsair_*` only).
+- Corsair `multiTenancy: true` (type-level enforcement of `withTenant`).
+- IDs are UUIDs; lookups always `WHERE id = $1 AND user_id = $2`; not-owned → `NOT_FOUND` (never `FORBIDDEN`, to avoid existence leaks).
+
+## 11. Database checklist
+
+- [ ] Every user-owned table: `user_id uuid NOT NULL REFERENCES users(id) ON DELETE CASCADE` + index.
+- [ ] Composite indexes: `emails (user_id, received_at DESC)`, `emails (user_id, thread_id)`, `calendar_events (user_id, start_at)`, `history_log (user_id, created_at DESC)`, `agent_sessions (user_id, updated_at DESC)`.
+- [ ] Uniques: `users.clerk_id`, `users.email`, `users.webhook_token`, `connected_accounts (user_id, provider)`, `emails (user_id, external_id)`, `calendar_events (user_id, external_id)`, `feature_votes (feature_request_id, user_id)`, `ai_keys (user_id, provider)`, `webhook_events (provider, event_id)`.
+- [ ] Enums for: plan, role, priority level, integration status, history action, feature status, webhook status, agent session status.
+- [ ] CHECKs: `followup_count 0–3`, `end_at >= start_at`, `vote_count >= 0`, `week_starts_on 0–6`, `undo_send_seconds 0–30`, embeddings exactly-one-source, title length.
+- [ ] `timestamptz` everywhere; `created_at`, `updated_at` with shared `set_updated_at()` trigger.
+- [ ] `CREATE EXTENSION IF NOT EXISTS vector` (and `citext`, `pgcrypto`) in the first migration; `pgvector/pgvector:pg17` image.
+- [ ] HNSW index `embeddings USING hnsw (embedding vector_cosine_ops)`; queries always filter `user_id`; `hnsw.iterative_scan` enabled.
+- [ ] RLS policies on every user-owned table + `FORCE`; tests.
+- [ ] No password columns anywhere (removed from starter).
+- [ ] Pool: `max` from env (default 10), `idleTimeoutMillis` 30 s, `connectionTimeoutMillis` 5 s, `statement_timeout` 15 s, `application_name`; graceful `pool.end()` on SIGTERM/SIGINT.
+- [ ] Migrations checked in; `db:migrate`; `db:check` (drizzle-kit `check` + "generate produces no diff" in CI); dev `db:seed`.
+- [ ] Transactions for multi-step writes (action + history log; account deletion; vote + count).
+- [ ] Idempotency on webhooks (`webhook_events` unique).
+- [ ] Corsair tables: explicit cleanup on account deletion (no FK); indexes added.
+
+## 12. Required tests (security-critical)
+
+| Test | Location |
+|---|---|
+| Missing / malformed / expired / not-yet-valid / wrong-`azp` / missing-`azp` / wrong-`iss` / forged-signature / `alg: none` / non-session (JWT template) JWT → 401 | `packages/services/auth` (unit), `packages/trpc` (every procedure × bad tokens), `apps/api` (HTTP) |
+| User A cannot read/update/delete user B's rows on **every** router (generated test matrix over the router) | `packages/trpc` |
+| RLS: `app_user` with A's setting sees 0 of B's rows on every user-owned table | `packages/database` |
+| Cascade: deleting a user removes all their rows (incl. explicit Corsair cleanup) | `packages/services/user` |
+| AES-GCM round-trip, wrong AAD, tampered tag, key rotation | `packages/services/utils` |
+| Clerk webhook: bad signature / stale timestamp / replay rejected | `packages/services/webhooks`, `apps/api` (raw bytes over HTTP) |
+| Corsair webhook: unknown tenant token / bad signature rejected; duplicate skipped | `apps/api` |
+| Sending email logs history in the same transaction; failure rolls back both | `packages/services/gmail` |
+| AI follow-up cap: 4th question impossible (code + DB CHECK) | `packages/services/ai` |
+| Agent cannot execute a write without an approved permission token | `packages/services/ai` |
+| Client bundle contains no server secrets | `apps/web` |
+| Razorpay webhook signature: valid accepted; tampered/replayed rejected; client can't change plan | `apps/api`, `packages/services/billing` |
+| SSE subscription rejects invalid/expired tokens and only delivers the caller's events | `packages/trpc` |
+| Free user without a key cannot consume the app OpenAI key; daily limits enforced | `packages/services/ai`, `billing` |
+| No route uses `publicProcedure` except health; no input schema contains `userId` | `packages/trpc` |
+
+## 13. Mobile-readiness checks (Phase 9 review, ARCHITECTURE §17)
+
+- [ ] No client-imported module (`packages/services/*/model.ts`, `@repo/trpc/client`) uses `next/*`, `react-dom`, DOM globals or Node-only APIs.
+- [ ] API accepts Bearer tokens only; no cookie auth.
+- [ ] Every procedure has `.meta({ openapi })` and a zod `.output()`; REST surface documented.
+- [ ] `returnTo` allowlist covers `WEB_URL` and `MOBILE_DEEP_LINK_SCHEME`; no hard-coded web URLs in services.
+- [ ] Realtime works through SSE with token-in-connection-params.
+- [ ] Plan gating, follow-up limits, confirmation tokens and usage caps enforced server-side.

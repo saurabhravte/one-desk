@@ -1,0 +1,213 @@
+/**
+ * Router-wide security guards (SECURITY §2–§4, T1.23–T1.24, T1.31):
+ *  - every procedure except health.* refuses a request without a valid session;
+ *  - no input schema accepts a user id (the user always comes from the token);
+ *  - publicProcedure is used only by the health route;
+ *  - a valid session reaches the procedures, and errors stay plain-language.
+ */
+import { readdirSync, readFileSync, statSync } from "node:fs";
+import { join, relative } from "node:path";
+import { eq, systemDb } from "@repo/database";
+import { usersTable } from "@repo/database/schema";
+import { testDatabaseUrls, truncateAppTables } from "@repo/database/testing";
+import { signTestSessionToken } from "@repo/services/testing";
+import { DELETE_ACCOUNT_CONFIRMATION } from "@repo/services/user/model";
+import { TRPCError } from "@trpc/server";
+import { fetchRequestHandler } from "@trpc/server/adapters/fetch";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import { z } from "zod";
+
+const clerk = vi.hoisted(() => ({ deleteClerkUser: vi.fn(async (_id: string) => undefined) }));
+vi.mock("@repo/services/clients/clerk", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@repo/services/clients/clerk")>()),
+  // Never reach Clerk from tests.
+  deleteClerkUser: clerk.deleteClerkUser,
+  getClerkUser: vi.fn(async () => {
+    throw new Error("tests must seed users instead of fetching them from Clerk");
+  }),
+}));
+
+import { createContextFromToken, serverRouter } from "./index";
+import { userService } from "./services";
+import { tRPCContext } from "./trpc";
+
+const adminUrl = testDatabaseUrls(process.env.TEST_DB ?? "onedesk_test_trpc").admin;
+const createCaller = tRPCContext.createCallerFactory(serverRouter);
+
+type AnyProcedure = { _def: { type: string; inputs: unknown[] } };
+const procedures = Object.entries(serverRouter._def.procedures as unknown as Record<string, AnyProcedure>);
+const PUBLIC_PREFIXES = ["health."];
+
+function procedureAt(caller: unknown, path: string): (input?: unknown) => Promise<unknown> {
+  return path.split(".").reduce<any>((node, key) => node[key], caller);
+}
+
+async function errorOf(promise: Promise<unknown>): Promise<TRPCError> {
+  const error = await promise.then(
+    () => null,
+    (e: unknown) => e,
+  );
+  expect(error).toBeInstanceOf(TRPCError);
+  return error as TRPCError;
+}
+
+async function seedUser(clerkId: string) {
+  return userService.upsertFromClerkProfile({
+    clerkId,
+    email: `${clerkId}@example.test`,
+    firstName: "Test",
+    lastName: null,
+    imageUrl: null,
+  });
+}
+
+beforeEach(async () => {
+  await truncateAppTables(adminUrl);
+  clerk.deleteClerkUser.mockClear();
+});
+
+describe("router security guards", () => {
+  it("has procedures to check", () => {
+    expect(procedures.length).toBeGreaterThan(3);
+  });
+
+  describe.each([
+    ["no token", null],
+    ["a forged token", "forged"],
+    ["an expired token", "expired"],
+    ["an alg:none token", "none"],
+  ])("with %s", (_label, kind) => {
+    const token = () =>
+      kind === null
+        ? null
+        : signTestSessionToken(
+            kind === "forged" ? { forged: true } : kind === "expired" ? { expiresIn: -60 } : { algNone: true },
+          );
+
+    it.each(procedures.filter(([path]) => !PUBLIC_PREFIXES.some((p) => path.startsWith(p))))(
+      "%s → UNAUTHORIZED",
+      async (path) => {
+        const caller = createCaller(createContextFromToken(token()));
+        const error = await errorOf(procedureAt(caller, path)({}));
+        expect(error.code).toBe("UNAUTHORIZED");
+        expect(error.message).toBe("Please sign in again.");
+      },
+    );
+  });
+
+  it("health stays reachable without a session", async () => {
+    const caller = createCaller(createContextFromToken(null));
+    await expect(caller.health.getHealth()).resolves.toEqual({ status: "healthy" });
+  });
+
+  it("no input schema accepts a user, tenant or owner id", () => {
+    const forbidden = /^(user|tenant|owner|clerk|account_?owner)_?id$/i;
+    const offenders: string[] = [];
+    const walk = (node: unknown, path: string, where: string) => {
+      if (Array.isArray(node)) return node.forEach((n, i) => walk(n, `${path}[${i}]`, where));
+      if (typeof node !== "object" || node === null) return;
+      for (const [key, value] of Object.entries(node)) {
+        if (key === "properties" && typeof value === "object" && value !== null) {
+          for (const prop of Object.keys(value)) if (forbidden.test(prop)) offenders.push(`${where}: ${prop}`);
+        }
+        walk(value, `${path}.${key}`, where);
+      }
+    };
+    for (const [path, procedure] of procedures) {
+      for (const input of procedure._def.inputs) {
+        const schema = z.toJSONSchema(input as z.ZodType, { unrepresentable: "any", io: "input" });
+        walk(schema, "", path);
+      }
+    }
+    expect(offenders).toEqual([]);
+  });
+
+  it("only the health route uses publicProcedure", () => {
+    const root = join(__dirname, "routes");
+    const files: string[] = [];
+    const collect = (dir: string) => {
+      for (const name of readdirSync(dir)) {
+        const full = join(dir, name);
+        if (statSync(full).isDirectory()) collect(full);
+        else if (/\.ts$/.test(name) && !name.endsWith(".test.ts")) files.push(full);
+      }
+    };
+    collect(root);
+    const users = files
+      .filter((f) => /\bpublicProcedure\b/.test(readFileSync(f, "utf8")))
+      .map((f) => relative(root, f));
+    expect(users).toEqual([join("health", "route.ts")]);
+  });
+});
+
+describe("signed-in procedures", () => {
+  it("auth.me returns the person behind the token, and only them", async () => {
+    const me = await seedUser("user_me");
+    await seedUser("user_other");
+    const caller = createCaller(createContextFromToken(signTestSessionToken({ sub: "user_me", sid: "sess_me" })));
+    const result = await caller.auth.me();
+    expect(result.sessionId).toBe("sess_me");
+    expect(result.user).toMatchObject({ id: me.userId, email: "user_me@example.test", role: "user" });
+  });
+
+  it("auth.revokeSession refuses the current session with a plain message", async () => {
+    await seedUser("user_me");
+    const caller = createCaller(createContextFromToken(signTestSessionToken({ sub: "user_me", sid: "sess_me" })));
+    const error = await errorOf(caller.auth.revokeSession({ sessionId: "sess_me" }));
+    expect(error.code).toBe("BAD_REQUEST");
+    expect(error.message).toBe("To sign out of this device, use Sign out.");
+  });
+
+  it("user.deleteAccount needs the exact confirmation words, and says so plainly", async () => {
+    await seedUser("user_me");
+    const response = await fetchRequestHandler({
+      endpoint: "/trpc",
+      router: serverRouter,
+      req: new Request("http://api.test/trpc/user.deleteAccount", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ confirmation: "delete" }),
+      }),
+      createContext: () => createContextFromToken(signTestSessionToken({ sub: "user_me" })),
+    });
+    expect(response.status).toBe(400);
+    const body = (await response.json()) as { error: { message: string; data: Record<string, unknown> } };
+    expect(body.error.message).toBe("Something in that request isn't right. Check it and try again.");
+    expect(body.error.data.stack).toBeUndefined();
+    expect(JSON.stringify(body)).not.toMatch(/invalid_value|ZodError/);
+    expect(clerk.deleteClerkUser).not.toHaveBeenCalled();
+  });
+
+  it("user.deleteAccount deletes the signed-in user only", async () => {
+    const me = await seedUser("user_me");
+    const other = await seedUser("user_other");
+    const caller = createCaller(createContextFromToken(signTestSessionToken({ sub: "user_me" })));
+    await expect(caller.user.deleteAccount({ confirmation: DELETE_ACCOUNT_CONFIRMATION })).resolves.toEqual({ ok: true });
+    expect(await systemDb.select().from(usersTable).where(eq(usersTable.id, me.userId))).toHaveLength(0);
+    expect(await systemDb.select().from(usersTable).where(eq(usersTable.id, other.userId))).toHaveLength(1);
+    expect(clerk.deleteClerkUser).toHaveBeenCalledExactlyOnceWith("user_me");
+  });
+
+  it("user.touch records last-seen", async () => {
+    const me = await seedUser("user_me");
+    const caller = createCaller(createContextFromToken(signTestSessionToken({ sub: "user_me" })));
+    await caller.user.touch();
+    const [row] = await systemDb.select().from(usersTable).where(eq(usersTable.id, me.userId));
+    expect(row?.lastSeenAt).toBeInstanceOf(Date);
+  });
+
+  it("an unexpected failure reaches the client as a generic message", async () => {
+    // A token for a Clerk user we have never seen: fetching it fails (mocked).
+    const response = await fetchRequestHandler({
+      endpoint: "/trpc",
+      router: serverRouter,
+      req: new Request("http://api.test/trpc/auth.me"),
+      createContext: () => createContextFromToken(signTestSessionToken({ sub: "user_ghost" })),
+      onError: () => undefined,
+    });
+    expect(response.status).toBe(500);
+    const body = (await response.json()) as { error: { message: string } };
+    expect(body.error.message).toBe("Something went wrong on our side. Try again.");
+    expect(JSON.stringify(body)).not.toContain("seed users");
+  });
+});

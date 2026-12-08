@@ -1,0 +1,29 @@
+{
+  "name": "one-desk",
+  "private": true,
+  "scripts": {
+    "build": "dotenv -- turbo build",
+    "dev": "dotenv -- turbo dev",
+    "db:generate": "dotenv -- turbo db:generate",
+    "db:migrate": "dotenv -- turbo db:migrate",
+    "db:check": "turbo db:check",
+    "db:seed": "dotenv -- turbo db:seed",
+    "lint": "turbo run lint",
+    "format": "prettier --write \"**/*.{ts,tsx,md}\"",
+    "check-types": "turbo run check-types",
+    "typecheck": "turbo run check-types",
+    "test": "dotenv -- turbo run test"
+  },
+  "devDependencies": {
+    "prettier": "^3.10.2",
+    "turbo": "^2.11.14",
+    "typescript": "6.0.3"
+  },
+  "packageManager": "pnpm@12.26.0",
+  "engines": {
+    "node": ">=26.0.0"
+  },
+  "dependencies": {
+    "dotenv-cli": "^11.1.0"
+  }
+}

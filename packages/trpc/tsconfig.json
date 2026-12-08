@@ -1,0 +1,11 @@
+{
+  "extends": [
+    "@repo/typescript-config/node.json"
+  ],
+  "include": [
+    "server/",
+    "client/",
+    "*.ts",
+    "*.mts"
+  ]
+}

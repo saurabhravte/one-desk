@@ -1,0 +1,30 @@
+services:
+  postgresdb:
+    # Postgres 17 with pgvector >= 0.8 (needed for hnsw.iterative_scan).
+    image: pgvector/pgvector:pg17
+    restart: unless-stopped
+    # Unique name so it never clashes with another project's "postgresdb" container.
+    container_name: onedesk-postgres
+
+    environment:
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: postgres
+      POSTGRES_DB: dev
+
+    ports:
+      # Host port: change POSTGRES_PORT in .env if 5432 is taken (e.g. by a Windows Postgres service)
+      - "${POSTGRES_PORT:-5432}:5432"
+
+    volumes:
+      - pg_data:/var/lib/postgresql/data
+      # Runs once on first start: app roles + extensions (vector, citext, pgcrypto).
+      - ./packages/database/init:/docker-entrypoint-initdb.d:ro
+
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres -d dev"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+
+volumes:
+  pg_data:

@@ -1,0 +1,77 @@
+/**
+ * Time-zone helpers. Time is server-authoritative; the user's IANA zone lives in
+ * `user_settings.timezone` (ARCHITECTURE §17).
+ */
+
+export function isValidTimeZone(timeZone: string): boolean {
+  try {
+    new Intl.DateTimeFormat("en-US", { timeZone }).format(0);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+function parts(date: Date, timeZone: string): Record<string, string> {
+  const formatter = new Intl.DateTimeFormat("en-CA", {
+    timeZone,
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+    hour: "2-digit",
+    minute: "2-digit",
+    hourCycle: "h23",
+  });
+  return Object.fromEntries(formatter.formatToParts(date).map((p) => [p.type, p.value]));
+}
+
+/** The user's local calendar date, "YYYY-MM-DD". */
+export function localDateKey(date: Date, timeZone: string): string {
+  const p = parts(date, timeZone);
+  return `${p.year}-${p.month}-${p.day}`;
+}
+
+/** The user's local hour, 0–23. */
+export function localHour(date: Date, timeZone: string): number {
+  return Number(parts(date, timeZone).hour);
+}
+
+export type GreetingPeriod = "morning" | "afternoon" | "evening" | "night";
+
+/** morning 05:00–11:59, afternoon 12:00–16:59, evening 17:00–21:59, night 22:00–04:59 (PRD FR-D2). */
+export function greetingPeriod(hour: number): GreetingPeriod {
+  if (hour >= 5 && hour < 12) return "morning";
+  if (hour >= 12 && hour < 17) return "afternoon";
+  if (hour >= 17 && hour < 22) return "evening";
+  return "night";
+}
+
+/** Offset of `timeZone` from UTC at `date`, in minutes (e.g. +330 for Asia/Kolkata). */
+export function timeZoneOffsetMinutes(date: Date, timeZone: string): number {
+  const p = parts(date, timeZone);
+  const asUtc = Date.UTC(
+    Number(p.year),
+    Number(p.month) - 1,
+    Number(p.day),
+    Number(p.hour),
+    Number(p.minute),
+  );
+  return Math.round((asUtc - Math.floor(date.getTime() / 60_000) * 60_000) / 60_000);
+}
+
+/** The instant the user's local day containing `date` begins. */
+export function startOfLocalDay(date: Date, timeZone: string): Date {
+  const [y, m, d] = localDateKey(date, timeZone).split("-").map(Number) as [number, number, number];
+  const guess = new Date(Date.UTC(y, m - 1, d));
+  // Correct by the zone offset at that moment (twice, to settle across DST changes).
+  let start = new Date(guess.getTime() - timeZoneOffsetMinutes(guess, timeZone) * 60_000);
+  start = new Date(guess.getTime() - timeZoneOffsetMinutes(start, timeZone) * 60_000);
+  return start;
+}
+
+/** [start, end) of the user's local day. */
+export function localDayRange(date: Date, timeZone: string): { start: Date; end: Date } {
+  const start = startOfLocalDay(date, timeZone);
+  const next = startOfLocalDay(new Date(start.getTime() + 36 * 3_600_000), timeZone);
+  return { start, end: next };
+}
