@@ -75,3 +75,33 @@ export function localDayRange(date: Date, timeZone: string): { start: Date; end:
   const next = startOfLocalDay(new Date(start.getTime() + 36 * 3_600_000), timeZone);
   return { start, end: next };
 }
+
+/** Calendar-date arithmetic on "YYYY-MM-DD" (no time zone involved). */
+export function addDays(date: string, days: number): string {
+  const d = new Date(`${date}T00:00:00Z`);
+  d.setUTCDate(d.getUTCDate() + days);
+  return d.toISOString().slice(0, 10);
+}
+
+/** 0 = Sunday … 6 = Saturday for a "YYYY-MM-DD" date. */
+export function weekday(date: string): number {
+  return new Date(`${date}T00:00:00Z`).getUTCDay();
+}
+
+/** First day of the week containing `date`, for a week starting on `weekStartsOn`. */
+export function startOfWeek(date: string, weekStartsOn: number): string {
+  return addDays(date, -((weekday(date) - weekStartsOn + 7) % 7));
+}
+
+/** First and last day of the month containing `date`. */
+export function monthBounds(date: string): { start: string; end: string } {
+  const start = `${date.slice(0, 7)}-01`;
+  return { start, end: addDays(addDays(start, 32).slice(0, 7) + "-01", -1) };
+}
+
+/** Every date from `start` to `end`, inclusive. */
+export function dateRange(start: string, end: string): string[] {
+  const out: string[] = [];
+  for (let d = start; d <= end; d = addDays(d, 1)) out.push(d);
+  return out;
+}

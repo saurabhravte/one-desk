@@ -2,6 +2,7 @@
  * Test harness for the /app router: the real route tree with memory history and the
  * fake API from ./test-api. Tests first add:
  *   vi.mock("~/trpc/client", async () => (await import("~/router/test-api")).trpcClientMock);
+ *   vi.mock("@clerk/nextjs", async () => (await import("~/router/test-api")).clerkMock);
  */
 import { QueryClientProvider } from "@tanstack/react-query";
 import { createMemoryHistory, RouterProvider } from "@tanstack/react-router";

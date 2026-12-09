@@ -57,6 +57,21 @@ export const dashboardSummarySchema = z.object({
     missedSinceAway: z.number().int().nonnegative(),
     aiActionsThisWeek: z.number().int().nonnegative(),
   }),
+  /**
+   * What you and the assistant did per local day (history_log), covering the current
+   * week, the current month and the last 14 days, oldest first. Future days are 0.
+   */
+  activity: z.object({
+    /** 0 = Sunday … 6 = Saturday (user_settings.week_starts_on). */
+    weekStartsOn: z.number().int().min(0).max(6),
+    days: z.array(
+      z.object({
+        date: z.iso.date(),
+        you: z.number().int().nonnegative(),
+        assistant: z.number().int().nonnegative(),
+      }),
+    ),
+  }),
   /** When this summary was computed (the "Last updated" line). */
   updatedAt: z.iso.datetime(),
 });
@@ -65,3 +80,4 @@ export type GreetingPeriodValue = z.infer<typeof greetingPeriodSchema>;
 export type DashboardMail = z.infer<typeof dashboardMailSchema>;
 export type DashboardMeeting = z.infer<typeof dashboardMeetingSchema>;
 export type DashboardSummary = z.infer<typeof dashboardSummarySchema>;
+export type DashboardActivityDay = DashboardSummary["activity"]["days"][number];

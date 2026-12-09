@@ -8,7 +8,7 @@ import { historyLogTable, quotesTable, userSettingsTable, usersTable } from "@re
 import { testDatabaseUrls, truncateAppTables } from "@repo/database/testing";
 import { beforeEach, describe, expect, it } from "vitest";
 import UserService from "../user";
-import DashboardService, { quoteIndex, stableHash } from "./index";
+import DashboardService, { activityRange, quoteIndex, stableHash } from "./index";
 import { dashboardSummarySchema } from "./model";
 
 const adminUrl = testDatabaseUrls(process.env.TEST_DB ?? "onedesk_test_services").admin;
@@ -31,14 +31,12 @@ async function seedUser(clerkId: string, firstName: string | null, timeZone = "U
 }
 
 async function seedQuotes(n: number) {
-  await systemDb
-    .insert(quotesTable)
-    .values(
-      Array.from({ length: n }, (_, i) => ({
-        text: `Quote number ${i} for the tests.`,
-        author: `Author ${i}`,
-      })),
-    );
+  await systemDb.insert(quotesTable).values(
+    Array.from({ length: n }, (_, i) => ({
+      text: `Quote number ${i} for the tests.`,
+      author: `Author ${i}`,
+    })),
+  );
 }
 
 beforeEach(async () => {
@@ -157,6 +155,68 @@ describe("DashboardService.summary", () => {
     const seen = new Date("2026-12-01T10:00:00Z");
     await systemDb.update(usersTable).set({ lastSeenAt: seen }).where(eq(usersTable.id, userId));
     expect((await dashboard.summary(userId)).lastSeenAt).toBe(seen.toISOString());
+  });
+});
+
+describe("activity", () => {
+  it("covers this week, this month and the last 14 days", () => {
+    // Tue 8 Dec 2026, weeks start Monday: Mon 7 – Sun 13; month 1–31; 14 days from 25 Nov.
+    expect(activityRange("2026-12-08", 1)).toEqual({ start: "2026-11-25", end: "2026-12-31" });
+    // Thu 31 Dec, weeks start Sunday: week 27 Dec – 2 Jan runs into next month.
+    expect(activityRange("2026-12-31", 0)).toEqual({ start: "2026-12-01", end: "2027-01-02" });
+  });
+
+  it("counts your and the assistant's actions per local day, every day present", async () => {
+    const userId = await seedUser("user_act", "Act", "Asia/Kolkata");
+    const now = new Date("2026-12-08T10:00:00Z"); // 15:30 in Kolkata, Tue 8 Dec
+    await systemDb.insert(historyLogTable).values([
+      // 7 Dec 20:00 UTC = 8 Dec 01:30 in Kolkata: counts for the 8th, not the 7th.
+      {
+        userId,
+        action: "email_sent",
+        source: "user",
+        summary: "a",
+        createdAt: new Date("2026-12-07T20:00:00Z"),
+      },
+      {
+        userId,
+        action: "email_sent",
+        source: "ai",
+        summary: "b",
+        createdAt: new Date("2026-12-08T09:00:00Z"),
+      },
+      {
+        userId,
+        action: "email_sent",
+        source: "ai",
+        summary: "c",
+        createdAt: new Date("2026-12-08T09:30:00Z"),
+      },
+      {
+        userId,
+        action: "email_sent",
+        source: "system",
+        summary: "d",
+        createdAt: new Date("2026-12-08T09:30:00Z"),
+      },
+      {
+        userId,
+        action: "email_sent",
+        source: "user",
+        summary: "e",
+        createdAt: new Date("2026-12-01T06:00:00Z"),
+      },
+    ]);
+    const { activity } = await dashboard.summary(userId, now);
+    expect(activity.weekStartsOn).toBe(1);
+    expect(activity.days[0]?.date).toBe("2026-11-25");
+    expect(activity.days.at(-1)?.date).toBe("2026-12-31");
+    expect(activity.days).toHaveLength(37);
+    const day = (date: string) => activity.days.find((d) => d.date === date);
+    expect(day("2026-12-08")).toEqual({ date: "2026-12-08", you: 1, assistant: 2 });
+    expect(day("2026-12-07")).toEqual({ date: "2026-12-07", you: 0, assistant: 0 });
+    expect(day("2026-12-01")).toEqual({ date: "2026-12-01", you: 1, assistant: 0 });
+    expect(day("2026-12-20")).toEqual({ date: "2026-12-20", you: 0, assistant: 0 });
   });
 });
 

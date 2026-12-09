@@ -3,12 +3,25 @@
  * Greeting and quote come from the user's own data; mail and meetings come from the
  * Gmail (Phase 3) and Calendar (Phase 4) services once those exist.
  */
-import { and, asc, count, eq, gte, type Tx } from "@repo/database";
+import { and, asc, count, eq, gte, sql, type Tx } from "@repo/database";
 import { historyLogTable, quotesTable, userSettingsTable, usersTable } from "@repo/database/schema";
 import { withUserTx } from "../utils/db-context";
-import { greetingPeriod, localDateKey, localHour } from "../utils/dates";
+import {
+  addDays,
+  dateRange,
+  greetingPeriod,
+  localDateKey,
+  localHour,
+  monthBounds,
+  startOfWeek,
+} from "../utils/dates";
 import { NotFoundError } from "../utils/errors";
-import type { DashboardMail, DashboardMeeting, DashboardSummary } from "./model";
+import type {
+  DashboardActivityDay,
+  DashboardMail,
+  DashboardMeeting,
+  DashboardSummary,
+} from "./model";
 
 const WEEK_MS = 7 * 24 * 60 * 60 * 1000;
 
@@ -25,6 +38,18 @@ export function stableHash(input: string): number {
 /** Index of today's quote: per user per local day (PRD FR-D3), spread across users. */
 export function quoteIndex(userId: string, localDate: string, total: number): number {
   return total > 0 ? stableHash(`${userId}:${localDate}`) % total : -1;
+}
+
+/**
+ * Local dates the activity chart needs: this week, this month and the last 14 days
+ * (for "vs last week"), as one continuous range.
+ */
+export function activityRange(today: string, weekStartsOn: number): { start: string; end: string } {
+  const week = startOfWeek(today, weekStartsOn);
+  const month = monthBounds(today);
+  const starts = [week, month.start, addDays(today, -13)].sort();
+  const ends = [addDays(week, 6), month.end].sort();
+  return { start: starts[0]!, end: ends[ends.length - 1]! };
 }
 
 type MailPart = {
@@ -49,6 +74,7 @@ export default class DashboardService {
           firstName: usersTable.firstName,
           lastSeenAt: usersTable.lastSeenAt,
           timeZone: userSettingsTable.timezone,
+          weekStartsOn: userSettingsTable.weekStartsOn,
         })
         .from(usersTable)
         .leftJoin(userSettingsTable, eq(userSettingsTable.userId, usersTable.id))
@@ -59,10 +85,12 @@ export default class DashboardService {
       const timeZone = person.timeZone ?? "UTC";
       const localDate = localDateKey(now, timeZone);
       const lastSeenAt = person.lastSeenAt ?? null;
+      const weekStartsOn = person.weekStartsOn ?? 1;
 
-      const [quote, aiActionsThisWeek, mail, calendar] = await Promise.all([
+      const [quote, aiActionsThisWeek, activityDays, mail, calendar] = await Promise.all([
         this.quoteFor(tx, userId, localDate),
         this.aiActionsSince(tx, userId, new Date(now.getTime() - WEEK_MS)),
+        this.activity(tx, userId, timeZone, activityRange(localDate, weekStartsOn), now),
         this.mailPart(),
         this.calendarPart(),
       ]);
@@ -85,6 +113,7 @@ export default class DashboardService {
           missedSinceAway: mail.missed.length + calendar.missed.length,
           aiActionsThisWeek,
         },
+        activity: { weekStartsOn, days: activityDays },
         updatedAt: now.toISOString(),
       };
     });
@@ -114,6 +143,45 @@ export default class DashboardService {
         ),
       );
     return row?.n ?? 0;
+  }
+
+  /**
+   * History entries per local day and source, filled in so every date in the range is
+   * present (future days are 0). Days are cut in the user's time zone.
+   */
+  private async activity(
+    tx: Tx,
+    userId: string,
+    timeZone: string,
+    range: { start: string; end: string },
+    now: Date,
+  ): Promise<DashboardActivityDay[]> {
+    const localDay = sql<string>`to_char(${historyLogTable.createdAt} AT TIME ZONE ${timeZone}, 'YYYY-MM-DD')`;
+    const rows = await tx
+      .select({ date: localDay, source: historyLogTable.source, n: count() })
+      .from(historyLogTable)
+      .where(
+        and(
+          eq(historyLogTable.userId, userId),
+          // The range is at most ~7 weeks; this bound keeps the index scan short.
+          gte(historyLogTable.createdAt, new Date(now.getTime() - 62 * 24 * 3_600_000)),
+          sql`${localDay} BETWEEN ${range.start} AND ${range.end}`,
+        ),
+      )
+      // By position: each use of the time zone is its own bind parameter, so Postgres
+      // can't match the expression itself.
+      .groupBy(sql`1`, sql`2`);
+
+    const byDate = new Map(
+      dateRange(range.start, range.end).map((date) => [date, { date, you: 0, assistant: 0 }]),
+    );
+    for (const row of rows) {
+      const day = byDate.get(row.date);
+      if (!day) continue;
+      if (row.source === "user") day.you += row.n;
+      else if (row.source === "ai") day.assistant += row.n;
+    }
+    return [...byDate.values()];
   }
 
   /** Gmail's part. Until Phase 2–3 there is no Gmail connection, so nothing to show. */

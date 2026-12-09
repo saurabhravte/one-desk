@@ -25,6 +25,7 @@ export function fakeSummary(overrides: Partial<DashboardSummary> = {}): Dashboar
       missedSinceAway: 0,
       aiActionsThisWeek: 3,
     },
+    activity: { weekStartsOn: 1, days: [] },
     updatedAt: new Date().toISOString(),
     ...overrides,
   };
@@ -32,7 +33,19 @@ export function fakeSummary(overrides: Partial<DashboardSummary> = {}): Dashboar
 
 /** The fake API the current test renders against (read by the mocked hooks). */
 export const api = {
-  me: vi.fn(async () => ({ sessionId: "sess_1", user: { email: "priya@example.com" } })),
+  me: vi.fn(async () => ({
+    sessionId: "sess_1",
+    user: {
+      id: "8f1d6c2e-0000-4000-8000-0000000000aa",
+      email: "priya@example.com",
+      firstName: "Priya",
+      lastName: "Shah",
+      imageUrl: null,
+      plan: "free" as const,
+      role: "user" as const,
+    },
+  })),
+  signOut: vi.fn<(options?: { redirectUrl?: string }) => Promise<void>>(async () => undefined),
   summary: vi.fn(async () => fakeSummary()),
   touch: vi.fn(async () => ({ ok: true as const })),
   syncTimeZone: vi.fn(async ({ timeZone }: { timeZone: string }) => ({ timeZone, changed: false })),
@@ -61,7 +74,13 @@ export const trpcClientMock = {
   useTRPCClient: () => fakeClient,
 };
 
+/** For vi.mock("@clerk/nextjs", …) in tests that render the app layout. */
+export const clerkMock = {
+  useClerk: () => ({ signOut: api.signOut }),
+};
+
 export function resetApi() {
+  api.signOut.mockClear();
   api.me.mockClear();
   api.summary.mockReset();
   api.summary.mockImplementation(async () => fakeSummary());
