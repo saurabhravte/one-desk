@@ -1,7 +1,8 @@
 /**
  * Colour accessibility (DESIGN §2.2, T1.8). Reads app/globals.css itself, resolves
  * var() and color-mix(), and checks every pair the components actually draw:
- * text ≥ 4.5:1 (WCAG 1.4.3), focus rings, input borders and large text ≥ 3:1
+ * text ≥ 4.5:1 (WCAG 1.4.3); focus rings, input borders, icons, chart dots and large
+ * text ≥ 3:1
  * (WCAG 1.4.11 / 1.4.3 large). Also: the CSS matches lib/theme/tokens.ts, and no
  * component hard-codes a colour.
  */
@@ -23,7 +24,8 @@ function variablesFor(mode: Mode): Map<string, string> {
     const selectors = rawSelector!.split(",").map((s) => s.trim());
     const applies = selectors.includes(":root") || (mode === "dark" && selectors.includes(".dark"));
     if (!applies) continue;
-    for (const [, name, value] of body!.matchAll(/(--[\w-]+)\s*:\s*([^;]+);/g)) vars.set(name!, value!.trim());
+    for (const [, name, value] of body!.matchAll(/(--[\w-]+)\s*:\s*([^;]+);/g))
+      vars.set(name!, value!.trim());
   }
   return vars;
 }
@@ -85,19 +87,29 @@ const PAIRS: [string, string, number, string][] = [
   ["--primary-strong", "--background", 4.5, "orange links and text"],
   ["--primary-strong", "--card", 4.5, "orange text on cards"],
   ["--secondary-foreground", "--secondary", 4.5, "secondary button label"],
-  ["--secondary-text", "--background", 4.5, "brown text"],
-  ["--secondary-text", "--card", 4.5, "brown text on cards"],
-  ["--destructive", "--background", 4.5, "error text"],
+  ["--secondary-text", "--background", 4.5, "dimmed text"],
+  ["--secondary-text", "--card", 4.5, "dimmed text on cards"],
+  ["--highlight", "--background", 4.5, "violet text"],
+  ["--highlight", "--card", 4.5, "violet text on cards (Important)"],
+  ["--success", "--background", 4.5, "up-change text"],
+  ["--success", "--card", 4.5, "up-change text on cards"],
+  ["--destructive", "--background", 4.5, "error / down-change text"],
   ["--destructive", "--card", 4.5, "error text in alerts"],
   ["--destructive-foreground", "--destructive", 4.5, "Delete / Disconnect button label"],
+  ["--primary-strong", "--chip-primary", 3, "orange icon in its chip"],
+  ["--highlight", "--chip-highlight", 3, "violet icon in its chip"],
   ["--sidebar-foreground", "--sidebar", 4.5, "sidebar text"],
+  ["--muted-foreground", "--sidebar", 4.5, "sidebar group labels"],
   ["--sidebar-primary-foreground", "--sidebar-primary", 4.5, "active nav item"],
   ["--sidebar-accent-foreground", "--sidebar-accent", 4.5, "hovered nav item"],
-  ["--ring", "--background", 4.5, "steel blue as text / badges"],
+  ["--muted-foreground", "--sidebar-accent", 4.5, "secondary text in a hovered nav item"],
+  ["--ring", "--background", 3, "focus ring"],
   ["--ring", "--card", 3, "focus ring on cards"],
   ["--input", "--background", 3, "input border"],
   ["--input", "--card", 3, "input border on cards"],
-  ["--brand", "--background", 3, "poster orange: display headings ≥ 24px bold only"],
+  ["--brand", "--card", 3, "brand orange: logo, charts, large text only"],
+  ["--chart-1", "--card", 3, "orange chart dots"],
+  ["--chart-2", "--card", 3, "violet chart dots"],
 ];
 
 describe.each(["light", "dark"] as const)("%s theme", (mode) => {
@@ -126,7 +138,11 @@ describe("components", () => {
     for (const name of readdirSync(dir)) {
       const full = join(dir, name);
       if (statSync(full).isDirectory()) sourceFiles(full, out);
-      else if (/\.tsx?$/.test(name) && !/\.test\.tsx?$/.test(name) && !full.endsWith(join("theme", "tokens.ts"))) {
+      else if (
+        /\.tsx?$/.test(name) &&
+        !/\.test\.tsx?$/.test(name) &&
+        !full.endsWith(join("theme", "tokens.ts"))
+      ) {
         out.push(full);
       }
     }

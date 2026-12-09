@@ -1,7 +1,8 @@
 /**
- * OneDesk colour tokens (DESIGN §2): the single source of truth as data.
- * `app/globals.css` writes the same values as CSS variables; `contrast.test.ts`
- * checks both that they match and that every text/background pair is readable.
+ * OneDesk colour tokens (DESIGN §2, palette v2 "reference B": neutral greys, white
+ * cards, orange as the main accent, violet as the second). The single source of
+ * truth as data: `app/globals.css` writes the same values as CSS variables, and
+ * `contrast.test.ts` checks that they match and that every pair is readable.
  * A future mobile theme mirrors this file (ARCHITECTURE §17).
  */
 
@@ -10,61 +11,68 @@ export type Mode = "light" | "dark";
 /** §2.1 raw palette. */
 export const palette = {
   light: {
-    bg: "#F7F0E6",
-    surface: "#FFF9F1",
-    text: "#2A1A14",
-    // DESIGN had #7A6A5E; darkened a touch so it also passes 4.5:1 on muted and hover fills.
-    muted: "#746559",
-    primary: "#C9521A",
-    primaryStrong: "#B94B18",
-    secondary: "#5A3524",
-    secondaryText: "#5A3524",
-    accent: "#5B6F8C",
+    bg: "#F6F6F5",
+    surface: "#FFFFFF",
+    sidebar: "#F6F6F5",
+    text: "#18181B",
+    muted: "#6B6B72",
+    /** Brand orange: logo, charts, frames, large text only (3:1 on white). */
+    primary: "#F26B1D",
+    /** Orange for buttons, links and normal-size text (4.5:1+). */
+    primaryStrong: "#C2410C",
+    /** Neutral fill for secondary buttons. */
+    secondary: "#F1F1EF",
+    secondaryText: "#52525B",
+    /** Violet: focus rings, second chart series, "Important". */
+    highlight: "#6D28D9",
+    /** Green for "up" changes (always with an arrow and a sign, never colour alone). */
+    success: "#15803D",
   },
   dark: {
-    bg: "#1C110D",
-    surface: "#2A1A14",
-    text: "#F3EBE0",
-    muted: "#B8A99A",
-    primary: "#F07A35",
-    primaryStrong: "#F07A35",
-    secondary: "#8A5239",
-    // DESIGN had #B36B4A (4.07:1 on cards); a touch lighter passes on cards and page.
-    secondaryText: "#B87454",
-    accent: "#8FA3BF",
+    bg: "#0E0E10",
+    surface: "#18181B",
+    sidebar: "#131316",
+    text: "#F4F4F5",
+    muted: "#A1A1AA",
+    primary: "#FB7A3C",
+    primaryStrong: "#FB8A4A",
+    secondary: "#202024",
+    secondaryText: "#D4D4D8",
+    highlight: "#A78BFA",
+    success: "#4ADE80",
   },
 } as const satisfies Record<Mode, Record<string, `#${string}`>>;
-
-/** Share of steel blue mixed into the surface for hover/selected fills (`--accent`). */
-export const accentFillShare = { light: 0.12, dark: 0.16 } as const satisfies Record<Mode, number>;
 
 /** §2.3 values that are not raw palette entries. */
 export const extras = {
   light: {
-    mutedFill: "#EFE5D8",
-    border: "#E3D5C4",
+    mutedFill: "#F1F1EF",
+    sidebarAccent: "#EEEEEC",
+    border: "#E8E8E6",
     // Inputs need 3:1 against the page (WCAG 1.4.11); dividers keep the softer border.
-    input: "#97887B",
-    onPrimary: "#FFF9F1",
-    onSecondary: "#FFF9F1",
-    destructive: "#B3261E",
-    onDestructive: "#FFF9F1",
+    input: "#88888F",
+    onPrimary: "#FFFFFF",
+    destructive: "#C81E1E",
+    onDestructive: "#FFFFFF",
   },
   dark: {
-    mutedFill: "#33221B",
-    border: "#3D2A21",
-    input: "#78675B",
-    onPrimary: "#1C110D",
-    onSecondary: "#F3EBE0",
-    destructive: "#F2B8B5",
-    onDestructive: "#601410",
+    mutedFill: "#202024",
+    sidebarAccent: "#26262A",
+    border: "#2A2A2E",
+    input: "#6B6B74",
+    onPrimary: "#1A0B03",
+    destructive: "#F87171",
+    onDestructive: "#1F0606",
   },
 } as const satisfies Record<Mode, Record<string, `#${string}`>>;
 
-/** §2.3 chart series, in order (`--chart-1` … `--chart-5`). */
+/**
+ * §2.3 chart colours, in order (`--chart-1` … `--chart-5`): orange, violet, green,
+ * yellow, and the faded dot for empty or future values.
+ */
 export const chart = {
-  light: ["#C9521A", "#5A3524", "#5B6F8C", "#7A6A5E", "#E3A27A"],
-  dark: ["#F07A35", "#B36B4A", "#8FA3BF", "#B8A99A", "#F5B98F"],
+  light: ["#F26B1D", "#7C3AED", "#22C55E", "#EAB308", "#E4E4E7"],
+  dark: ["#FB7A3C", "#A78BFA", "#4ADE80", "#FACC15", "#34343A"],
 } as const satisfies Record<Mode, readonly `#${string}`[]>;
 
 /** The CSS custom properties globals.css must define for each mode, with their values. */
@@ -74,18 +82,20 @@ export function cssVariables(mode: Mode): Record<string, string> {
   return {
     "--od-bg": p.bg,
     "--od-surface": p.surface,
+    "--od-sidebar": p.sidebar,
     "--od-text": p.text,
     "--od-muted": p.muted,
     "--od-primary": p.primary,
     "--od-primary-strong": p.primaryStrong,
     "--od-secondary": p.secondary,
     "--od-secondary-text": p.secondaryText,
-    "--od-accent": p.accent,
+    "--od-highlight": p.highlight,
+    "--od-success": p.success,
     "--muted": e.mutedFill,
+    "--sidebar-accent": e.sidebarAccent,
     "--border": e.border,
     "--input": e.input,
     "--primary-foreground": e.onPrimary,
-    "--secondary-foreground": e.onSecondary,
     "--destructive": e.destructive,
     "--destructive-foreground": e.onDestructive,
     ...Object.fromEntries(chart[mode].map((value, i) => [`--chart-${i + 1}`, value])),

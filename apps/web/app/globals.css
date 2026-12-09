@@ -54,6 +54,11 @@
   --color-brand: var(--brand);
   --color-secondary-text: var(--secondary-text);
   --color-destructive-foreground: var(--destructive-foreground);
+  /* Violet second accent, green for "up", tinted icon chips (DESIGN §2). */
+  --color-highlight: var(--highlight);
+  --color-success: var(--success);
+  --color-chip-primary: var(--chip-primary);
+  --color-chip-highlight: var(--chip-highlight);
   /* Dim layer behind dialogs, sheets and drawers. */
   --color-scrim: var(--scrim);
   --color-secondary: var(--secondary);
@@ -82,25 +87,27 @@
 }
 
 /*
- * OneDesk palette (DESIGN §2). Values mirror lib/theme/tokens.ts; contrast.test.ts
- * checks both match and that every pair is readable. Raw tokens are --od-*; the
- * shadcn variables below map onto them, so every component picks them up.
- * next-themes puts .dark on <html> (system default).
+ * OneDesk palette v2 (DESIGN §2): neutral greys, white cards, orange + violet.
+ * Values mirror lib/theme/tokens.ts; contrast.test.ts checks both match and that
+ * every pair is readable. Raw tokens are --od-*; the shadcn variables below map onto
+ * them, so every component picks them up. next-themes puts .dark on <html>.
  */
 :root {
   color-scheme: light;
-  --radius: 0.625rem;
+  --radius: 0.75rem;
 
   /* Raw palette */
-  --od-bg: #F7F0E6;
-  --od-surface: #FFF9F1;
-  --od-text: #2A1A14;
-  --od-muted: #746559;
-  --od-primary: #C9521A;
-  --od-primary-strong: #B94B18;
-  --od-secondary: #5A3524;
-  --od-secondary-text: #5A3524;
-  --od-accent: #5B6F8C;
+  --od-bg: #f6f6f5;
+  --od-surface: #ffffff;
+  --od-sidebar: #f6f6f5;
+  --od-text: #18181b;
+  --od-muted: #6b6b72;
+  --od-primary: #f26b1d;
+  --od-primary-strong: #c2410c;
+  --od-secondary: #f1f1ef;
+  --od-secondary-text: #52525b;
+  --od-highlight: #6d28d9;
+  --od-success: #15803d;
 }
 
 /* shadcn mapping, on both selectors so a nested .dark wrapper resolves too. */
@@ -113,73 +120,78 @@
   --popover: var(--od-surface);
   --popover-foreground: var(--od-text);
   --primary: var(--od-primary-strong);
-  --primary-foreground: #FFF9F1;
+  --primary-foreground: #ffffff;
   --primary-strong: var(--od-primary-strong);
   --brand: var(--od-primary);
   --secondary: var(--od-secondary);
-  --secondary-foreground: #FFF9F1;
+  --secondary-foreground: var(--od-text);
   --secondary-text: var(--od-secondary-text);
-  --muted: #EFE5D8;
+  --muted: #f1f1ef;
   --muted-foreground: var(--od-muted);
-  --accent: color-mix(in srgb, var(--od-accent) 12%, var(--od-surface));
+  --accent: color-mix(in srgb, var(--od-text) 6%, var(--od-surface));
   --accent-foreground: var(--od-text);
-  --destructive: #B3261E;
-  --destructive-foreground: #FFF9F1;
-  --border: #E3D5C4;
-  --input: #97887B;
-  --ring: var(--od-accent);
-  --chart-1: #C9521A;
-  --chart-2: #5A3524;
-  --chart-3: #5B6F8C;
-  --chart-4: #7A6A5E;
-  --chart-5: #E3A27A;
-  --sidebar: var(--od-surface);
+  --highlight: var(--od-highlight);
+  --success: var(--od-success);
+  --chip-primary: color-mix(in srgb, var(--od-primary) 12%, var(--od-surface));
+  --chip-highlight: color-mix(in srgb, var(--od-highlight) 12%, var(--od-surface));
+  --destructive: #c81e1e;
+  --destructive-foreground: #ffffff;
+  --border: #e8e8e6;
+  --input: #88888f;
+  --ring: var(--od-highlight);
+  --chart-1: #f26b1d;
+  --chart-2: #7c3aed;
+  --chart-3: #22c55e;
+  --chart-4: #eab308;
+  --chart-5: #e4e4e7;
+  --sidebar: var(--od-sidebar);
   --sidebar-foreground: var(--od-text);
   --sidebar-primary: var(--od-primary-strong);
   --sidebar-primary-foreground: var(--primary-foreground);
-  --sidebar-accent: var(--accent);
+  --sidebar-accent: #eeeeec;
   --sidebar-accent-foreground: var(--od-text);
   --sidebar-border: var(--border);
   --sidebar-ring: var(--ring);
-  --scrim: rgb(42 26 20 / 0.45);
+  --scrim: rgb(24 24 27 / 0.4);
 }
 
 .dark {
   color-scheme: dark;
 
   /* Raw palette */
-  --od-bg: #1C110D;
-  --od-surface: #2A1A14;
-  --od-text: #F3EBE0;
-  --od-muted: #B8A99A;
-  --od-primary: #F07A35;
-  --od-primary-strong: #F07A35;
-  --od-secondary: #8A5239;
-  --od-secondary-text: #B87454;
-  --od-accent: #8FA3BF;
+  --od-bg: #0e0e10;
+  --od-surface: #18181b;
+  --od-sidebar: #131316;
+  --od-text: #f4f4f5;
+  --od-muted: #a1a1aa;
+  --od-primary: #fb7a3c;
+  --od-primary-strong: #fb8a4a;
+  --od-secondary: #202024;
+  --od-secondary-text: #d4d4d8;
+  --od-highlight: #a78bfa;
+  --od-success: #4ade80;
 
   /* Mapping values that differ in dark (this block comes after the shared mapping). */
-  --primary-foreground: #1C110D;
-  --secondary-foreground: #F3EBE0;
-  --muted: #33221B;
-  --accent: color-mix(in srgb, var(--od-accent) 16%, var(--od-surface));
-  --destructive: #F2B8B5;
-  --destructive-foreground: #601410;
+  --primary-foreground: #1a0b03;
+  --muted: #202024;
+  --accent: color-mix(in srgb, var(--od-text) 10%, var(--od-surface));
+  --destructive: #f87171;
+  --destructive-foreground: #1f0606;
+  --border: #2a2a2e;
+  --input: #6b6b74;
+  --chart-1: #fb7a3c;
+  --chart-2: #a78bfa;
+  --chart-3: #4ade80;
+  --chart-4: #facc15;
+  --chart-5: #34343a;
+  --sidebar-accent: #26262a;
   --scrim: rgb(0 0 0 / 0.6);
-  --border: #3D2A21;
-  --input: #78675B;
-  --chart-1: #F07A35;
-  --chart-2: #B36B4A;
-  --chart-3: #8FA3BF;
-  --chart-4: #B8A99A;
-  --chart-5: #F5B98F;
 }
 
 @layer base {
   * {
     @apply border-border outline-ring/50;
   }
-
   body {
     @apply bg-background text-foreground text-body;
   }
@@ -191,8 +203,7 @@
   line-height: 2.75rem;
   font-weight: 800;
   letter-spacing: -0.03em;
-
-  @media (width >=48rem) {
+  @media (width >= 48rem) {
     font-size: 3.5rem;
     line-height: 3.75rem;
   }
