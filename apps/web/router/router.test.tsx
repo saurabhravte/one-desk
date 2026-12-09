@@ -13,6 +13,7 @@ import { Route as RootRoute } from "./routes/__root";
 import { api, renderApp, resetApi } from "./testing";
 
 vi.mock("~/trpc/client", async () => (await import("./test-api")).trpcClientMock);
+vi.mock("@clerk/nextjs", async () => (await import("./test-api")).clerkMock);
 
 const at = renderApp;
 
