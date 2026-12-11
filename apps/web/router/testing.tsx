@@ -7,14 +7,17 @@
 import { QueryClientProvider } from "@tanstack/react-query";
 import { createMemoryHistory, RouterProvider } from "@tanstack/react-router";
 import { act, render } from "@testing-library/react";
+import { toast } from "react-hot-toast";
+import { Toaster } from "~/components/ui/toaster";
 import { createQueryClient } from "~/lib/query-client";
 import { createAppRouter } from "./index";
 import { fakeTrpc } from "./test-api";
 
-export { api, fakeSummary, resetApi } from "./test-api";
+export { api, fakeSessions, fakeSummary, resetApi } from "./test-api";
 
 /** Renders the real route tree at `path`, signed in by default. */
 export async function renderApp(path: string, { signedIn = true }: { signedIn?: boolean } = {}) {
+  toast.remove(); // toasts live in a global store; start each render clean
   const queryClient = createQueryClient();
   const router = createAppRouter(
     { queryClient, trpc: fakeTrpc, auth: { isSignedIn: signedIn } },
@@ -23,6 +26,7 @@ export async function renderApp(path: string, { signedIn = true }: { signedIn?: 
   const view = render(
     <QueryClientProvider client={queryClient}>
       <RouterProvider router={router} />
+      <Toaster />
     </QueryClientProvider>,
   );
   await act(() => router.load());

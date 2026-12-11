@@ -1,6 +1,7 @@
 import { useSuspenseQuery } from "@tanstack/react-query";
 import { createFileRoute } from "@tanstack/react-router";
 import { ComingSoon } from "~/components/app/coming-soon";
+import { SignedInDevices } from "~/components/auth/signed-in-devices";
 import { useHealth } from "~/hooks/api/health";
 import { QUERY_TIMES } from "~/lib/query-client";
 import { useTRPC } from "~/trpc/client";
@@ -37,6 +38,9 @@ function Settings() {
         <dt className="text-muted-foreground">OneDesk servers</dt>
         <dd aria-live="polite">{status}</dd>
       </dl>
+      <div className="mt-6">
+        <SignedInDevices />
+      </div>
     </ComingSoon>
   );
 }
