@@ -91,7 +91,12 @@ export function CodeStep({
         </div>
       </div>
 
-      <Button type="submit" size="lg" className="text-button w-full" disabled={pending || code.length !== 6}>
+      <Button
+        type="submit"
+        size="lg"
+        className="text-button w-full"
+        disabled={pending || code.length !== 6}
+      >
         {pending ? <Spinner /> : null}
         {submitLabel}
       </Button>

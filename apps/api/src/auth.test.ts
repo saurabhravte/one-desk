@@ -36,7 +36,8 @@ async function seedUser(clerkId: string, role: "user" | "admin" = "user") {
     lastName: null,
     imageUrl: null,
   });
-  if (role === "admin") await systemDb.update(usersTable).set({ role }).where(eq(usersTable.id, userId));
+  if (role === "admin")
+    await systemDb.update(usersTable).set({ role }).where(eq(usersTable.id, userId));
   return userId;
 }
 
@@ -63,7 +64,9 @@ describe("POST /webhooks/clerk", () => {
     const first = await post(base, body, headers);
     expect(first.status).toBe(200);
     expect(await first.json()).toEqual({ ok: true, status: "processed" });
-    expect(await systemDb.select().from(usersTable).where(eq(usersTable.clerkId, "user_hook"))).toHaveLength(1);
+    expect(
+      await systemDb.select().from(usersTable).where(eq(usersTable.clerkId, "user_hook")),
+    ).toHaveLength(1);
 
     const replay = await post(base, body, headers);
     expect(replay.status).toBe(200);
@@ -107,7 +110,9 @@ describe("bearer auth over HTTP", () => {
     expect(anon.status).toBe(401);
 
     const token = signTestSessionToken({ sub: "user_http" });
-    const res = await fetch(`${base}/trpc/auth.me`, { headers: { origin: WEB, authorization: `Bearer ${token}` } });
+    const res = await fetch(`${base}/trpc/auth.me`, {
+      headers: { origin: WEB, authorization: `Bearer ${token}` },
+    });
     expect(res.status).toBe(200);
     const body = (await res.json()) as { result: { data: { user: { email: string } } } };
     expect(body.result.data.user.email).toBe("user_http@example.test");
@@ -123,7 +128,11 @@ describe("bearer auth over HTTP", () => {
 });
 
 describe("API docs in production", () => {
-  const production = { NODE_ENV: "production", SCALAR_DOCS_ENABLED: "true", BASE_URL: "https://api.onedesk.test" };
+  const production = {
+    NODE_ENV: "production",
+    SCALAR_DOCS_ENABLED: "true",
+    BASE_URL: "https://api.onedesk.test",
+  };
 
   it("stay closed when no admin check is configured", async () => {
     const base = await start(production);
@@ -135,7 +144,10 @@ describe("API docs in production", () => {
     await seedUser("user_plain");
     expect((await fetch(`${base}/openapi.json`)).status).toBe(404);
     const token = signTestSessionToken({ sub: "user_plain" });
-    expect((await fetch(`${base}/openapi.json`, { headers: { authorization: `Bearer ${token}` } })).status).toBe(404);
+    expect(
+      (await fetch(`${base}/openapi.json`, { headers: { authorization: `Bearer ${token}` } }))
+        .status,
+    ).toBe(404);
     expect((await fetch(`${base}/docs?access_token=${token}`)).status).toBe(404);
   });
 
@@ -143,7 +155,9 @@ describe("API docs in production", () => {
     const base = await start(production, { docsAccess: requireAdmin });
     await seedUser("user_admin", "admin");
     const token = signTestSessionToken({ sub: "user_admin" });
-    const json = await fetch(`${base}/openapi.json`, { headers: { authorization: `Bearer ${token}` } });
+    const json = await fetch(`${base}/openapi.json`, {
+      headers: { authorization: `Bearer ${token}` },
+    });
     expect(json.status).toBe(200);
     const page = await fetch(`${base}/docs?access_token=${token}`);
     expect(page.status).toBe(200);

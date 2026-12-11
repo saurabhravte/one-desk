@@ -42,7 +42,11 @@ const errorMapping = tRPCContext.middleware(async ({ next, ctx, path }) => {
       throw new TRPCError({ code: cause.code, message: cause.userMessage, cause });
     }
     if (result.error.code === "INTERNAL_SERVER_ERROR") {
-      logger.error("Procedure failed", { path, requestId: ctx.requestId, err: cause ?? result.error });
+      logger.error("Procedure failed", {
+        path,
+        requestId: ctx.requestId,
+        err: cause ?? result.error,
+      });
     }
   }
   return result;

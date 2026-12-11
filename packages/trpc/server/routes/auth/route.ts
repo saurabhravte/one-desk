@@ -32,7 +32,9 @@ export const authRouter = router({
 
   /** Signs out another device. */
   revokeSession: rateLimitedProcedure("sensitive")
-    .meta({ openapi: { method: "POST", path: getPath("/sessions/revoke"), tags: TAGS, protect: true } })
+    .meta({
+      openapi: { method: "POST", path: getPath("/sessions/revoke"), tags: TAGS, protect: true },
+    })
     .input(revokeSessionInputSchema)
     .output(okSchema)
     .mutation(async ({ ctx, input }) => {

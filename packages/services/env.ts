@@ -28,7 +28,10 @@ const envSchema = z.object({
   // AES-256-GCM for secrets we store (users' AI keys). See utils/crypto.ts.
   ENCRYPTION_KEY: z
     .string()
-    .refine((v) => Buffer.from(v, "base64").length === 32, "must be 32 random bytes, base64-encoded"),
+    .refine(
+      (v) => Buffer.from(v, "base64").length === 32,
+      "must be 32 random bytes, base64-encoded",
+    ),
   ENCRYPTION_KEY_VERSION: z.coerce.number().int().min(1).default(1),
   // "version:base64,…" decrypt-only keys during rotation.
   ENCRYPTION_KEYS_PREVIOUS: z.string().optional(),

@@ -17,7 +17,10 @@ export function AuthCard({
 }) {
   return (
     <div className={cn("w-full max-w-sm", className)}>
-      <Link href="/" className="text-h3 mb-8 inline-block rounded-sm outline-offset-4 focus-visible:outline-2">
+      <Link
+        href="/"
+        className="text-h3 mb-8 inline-block rounded-sm outline-offset-4 focus-visible:outline-2"
+      >
         OneDesk
       </Link>
       <h1 className="text-h1">{title}</h1>
@@ -31,7 +34,11 @@ export function AuthCard({
 /** "or" divider between Google and the email form. */
 export function AuthDivider() {
   return (
-    <div className="text-meta text-muted-foreground flex items-center gap-3" role="separator" aria-label="or">
+    <div
+      className="text-meta text-muted-foreground flex items-center gap-3"
+      role="separator"
+      aria-label="or"
+    >
       <span className="bg-border h-px flex-1" />
       or
       <span className="bg-border h-px flex-1" />

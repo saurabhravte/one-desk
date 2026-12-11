@@ -97,7 +97,10 @@ describe("SignInForm", () => {
     await user.click(screen.getByRole("button", { name: "Sign in" }));
 
     await waitFor(() => expect(clerk.signIn.finalize).toHaveBeenCalledOnce());
-    expect(clerk.signIn.password).toHaveBeenCalledWith({ emailAddress: "priya@example.com", password: "correct horse 1" });
+    expect(clerk.signIn.password).toHaveBeenCalledWith({
+      emailAddress: "priya@example.com",
+      password: "correct horse 1",
+    });
   });
 
   it("asks for missing fields before calling Clerk", async () => {
@@ -110,14 +113,18 @@ describe("SignInForm", () => {
   });
 
   it("puts a wrong-password message on the password field", async () => {
-    clerk.signIn.password = step(async () => ({ error: apiError("form_password_incorrect", "password") }));
+    clerk.signIn.password = step(async () => ({
+      error: apiError("form_password_incorrect", "password"),
+    }));
     const user = userEvent.setup();
     render(<SignInForm />);
     await user.type(screen.getByLabelText("Email"), "priya@example.com");
     await user.type(screen.getByLabelText("Password"), "nope");
     await user.click(screen.getByRole("button", { name: "Sign in" }));
 
-    expect(await screen.findByText("That password isn't right. Try again, or reset your password.")).toBeTruthy();
+    expect(
+      await screen.findByText("That password isn't right. Try again, or reset your password."),
+    ).toBeTruthy();
     expect(screen.getByLabelText("Password").getAttribute("aria-invalid")).toBe("true");
     expect(screen.queryByText("vendor text")).toBeNull();
     expect(clerk.signIn.finalize).not.toHaveBeenCalled();
@@ -126,7 +133,9 @@ describe("SignInForm", () => {
   it("shows a lockout as a form alert", async () => {
     clerk.signIn.password = step(async () => ({
       error: new ClerkAPIResponseError("locked", {
-        data: [{ code: "user_locked", message: "locked", meta: { lockout_expires_in_seconds: 600 } }],
+        data: [
+          { code: "user_locked", message: "locked", meta: { lockout_expires_in_seconds: 600 } },
+        ],
         status: 403,
       }),
     }));
@@ -141,7 +150,9 @@ describe("SignInForm", () => {
   it("checks a new device with an email code", async () => {
     clerk.signIn.password = step(async () => {
       clerk.signIn.status = "needs_client_trust";
-      clerk.signIn.supportedSecondFactors = [{ strategy: "email_code", safeIdentifier: "p***@example.com" }];
+      clerk.signIn.supportedSecondFactors = [
+        { strategy: "email_code", safeIdentifier: "p***@example.com" },
+      ];
       return ok;
     });
     clerk.signIn.mfa.verifyEmailCode = step(async () => {
@@ -159,7 +170,9 @@ describe("SignInForm", () => {
     expect(clerk.signIn.mfa.sendEmailCode).toHaveBeenCalledOnce();
 
     await user.keyboard("123456");
-    await waitFor(() => expect(clerk.signIn.mfa.verifyEmailCode).toHaveBeenCalledWith({ code: "123456" }));
+    await waitFor(() =>
+      expect(clerk.signIn.mfa.verifyEmailCode).toHaveBeenCalledWith({ code: "123456" }),
+    );
     await waitFor(() => expect(clerk.signIn.finalize).toHaveBeenCalledOnce());
   });
 
@@ -169,7 +182,11 @@ describe("SignInForm", () => {
     render(<SignInForm />);
     await user.click(screen.getByRole("button", { name: "Continue with Google" }));
     expect(clerk.signIn.sso).toHaveBeenCalledOnce();
-    const params = clerk.signIn.sso.mock.calls[0]?.[0] as { strategy: string; redirectUrl: string; redirectCallbackUrl: string };
+    const params = clerk.signIn.sso.mock.calls[0]?.[0] as {
+      strategy: string;
+      redirectUrl: string;
+      redirectCallbackUrl: string;
+    };
     expect(params.strategy).toBe("oauth_google");
     expect(params.redirectUrl).toBe(`${window.location.origin}/app`);
     expect(new URL(params.redirectCallbackUrl).pathname).toBe("/sign-in/sso-callback");
@@ -204,7 +221,9 @@ describe("SignUpForm", () => {
     await user.type(screen.getByLabelText("Password"), "short");
     expect(screen.getByText("Password strength: Too weak")).toBeTruthy();
     await user.click(screen.getByRole("button", { name: "Create account" }));
-    expect(await screen.findByText(/at least 8 characters with a letter and a number/)).toBeTruthy();
+    expect(
+      await screen.findByText(/at least 8 characters with a letter and a number/),
+    ).toBeTruthy();
     expect(clerk.signUp.password).not.toHaveBeenCalled();
   });
 
@@ -226,19 +245,25 @@ describe("SignUpForm", () => {
     expect(clerk.signUp.verifications.sendEmailCode).toHaveBeenCalledOnce();
 
     await user.keyboard("654321");
-    await waitFor(() => expect(clerk.signUp.verifications.verifyEmailCode).toHaveBeenCalledWith({ code: "654321" }));
+    await waitFor(() =>
+      expect(clerk.signUp.verifications.verifyEmailCode).toHaveBeenCalledWith({ code: "654321" }),
+    );
     await waitFor(() => expect(clerk.signUp.finalize).toHaveBeenCalledOnce());
   });
 
   it("explains an email that already has an account", async () => {
-    clerk.signUp.password = step(async () => ({ error: apiError("form_identifier_exists", "email_address") }));
+    clerk.signUp.password = step(async () => ({
+      error: apiError("form_identifier_exists", "email_address"),
+    }));
     const user = userEvent.setup();
     render(<SignUpForm />);
     await user.type(screen.getByLabelText("First name"), "Priya");
     await user.type(screen.getByLabelText("Email"), "priya@example.com");
     await user.type(screen.getByLabelText("Password"), "Pebble7Cactus!");
     await user.click(screen.getByRole("button", { name: "Create account" }));
-    expect(await screen.findByText("An account with this email already exists. Sign in instead.")).toBeTruthy();
+    expect(
+      await screen.findByText("An account with this email already exists. Sign in instead."),
+    ).toBeTruthy();
   });
 });
 

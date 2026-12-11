@@ -19,7 +19,10 @@ export function SessionTasks() {
   if (task === "setup-mfa") return <TaskSetupMFA redirectUrlComplete={done} />;
   return (
     <AuthCard title="You're all set" description="Nothing else is needed.">
-      <a className="text-primary text-button rounded-sm underline-offset-4 hover:underline" href={done}>
+      <a
+        className="text-primary text-button rounded-sm underline-offset-4 hover:underline"
+        href={done}
+      >
         Continue to OneDesk
       </a>
     </AuthCard>

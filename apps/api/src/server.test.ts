@@ -8,7 +8,10 @@ import { createApp } from "./server";
 const WEB = "http://localhost:3000";
 let server: Server | undefined;
 
-async function start(envOverrides: Record<string, string> = {}, limits: Record<string, string> = {}) {
+async function start(
+  envOverrides: Record<string, string> = {},
+  limits: Record<string, string> = {},
+) {
   const env = parseApiEnv({ WEB_URL: WEB, NODE_ENV: "test", ...envOverrides });
   const app = createApp({ env, rateLimits: parseRateLimitConfig({ NODE_ENV: "test", ...limits }) });
   server = await new Promise<Server>((resolve) => {
@@ -92,7 +95,9 @@ describe("API hardening", () => {
     expect(fresh.headers.get("x-request-id")).toMatch(/^[0-9a-f-]{36}$/);
     const kept = await fetch(`${base}/health`, { headers: { "x-request-id": "proxy-req-12345" } });
     expect(kept.headers.get("x-request-id")).toBe("proxy-req-12345");
-    const replaced = await fetch(`${base}/health`, { headers: { "x-request-id": "bad id with spaces" } });
+    const replaced = await fetch(`${base}/health`, {
+      headers: { "x-request-id": "bad id with spaces" },
+    });
     expect(replaced.headers.get("x-request-id")).not.toContain("bad id");
   });
 
@@ -124,12 +129,16 @@ describe("API hardening", () => {
   it("rate-limits per IP with a friendly 429", async () => {
     const base = await start({}, { RATE_LIMIT_IP_PER_MIN: "3" });
     const statuses: number[] = [];
-    for (let i = 0; i < 5; i++) statuses.push((await fetch(`${base}/trpc/health.getHealth`)).status);
+    for (let i = 0; i < 5; i++)
+      statuses.push((await fetch(`${base}/trpc/health.getHealth`)).status);
     expect(statuses.slice(0, 3)).toEqual([200, 200, 200]);
     expect(statuses[3]).toBe(429);
     const res = await fetch(`${base}/trpc/health.getHealth`);
     expect(await res.json()).toEqual({
-      error: { code: "TOO_MANY_REQUESTS", message: "Too many requests. Wait a minute and try again." },
+      error: {
+        code: "TOO_MANY_REQUESTS",
+        message: "Too many requests. Wait a minute and try again.",
+      },
     });
     expect(res.headers.get("ratelimit-policy") ?? res.headers.get("ratelimit")).toBeTruthy();
   });

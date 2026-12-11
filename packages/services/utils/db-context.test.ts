@@ -21,16 +21,14 @@ beforeEach(async () => {
   );
   [userA, userB] = rows.map((r) => r.id) as [string, string];
   await withSystemTx((tx) =>
-    tx
-      .insert(historyLogTable)
-      .values(
-        [userA, userB].map((userId) => ({
-          userId,
-          action: "login" as const,
-          source: "user" as const,
-          summary: "Signed in",
-        })),
-      ),
+    tx.insert(historyLogTable).values(
+      [userA, userB].map((userId) => ({
+        userId,
+        action: "login" as const,
+        source: "user" as const,
+        summary: "Signed in",
+      })),
+    ),
   );
 });
 

@@ -7,7 +7,14 @@ import { useState } from "react";
 import { useForm, useWatch } from "react-hook-form";
 import { z } from "zod";
 import { Button } from "~/components/ui/button";
-import { Form, FormControl, FormField, FormItem, FormLabel, FormMessage } from "~/components/ui/form";
+import {
+  Form,
+  FormControl,
+  FormField,
+  FormItem,
+  FormLabel,
+  FormMessage,
+} from "~/components/ui/form";
 import { Input } from "~/components/ui/input";
 import { Spinner } from "~/components/ui/spinner";
 import { useAfterAuth } from "~/hooks/use-after-auth";
@@ -27,7 +34,11 @@ const schema = z.object({
 type Values = z.infer<typeof schema>;
 
 /** The extra step Clerk may ask for after the password. */
-type SecondStep = { kind: "email_code" | "phone_code" | "totp"; reason: "new_device" | "two_step"; hint: string };
+type SecondStep = {
+  kind: "email_code" | "phone_code" | "totp";
+  reason: "new_device" | "two_step";
+  hint: string;
+};
 
 const SECOND_STEP_COPY: Record<SecondStep["kind"], (hint: string) => string> = {
   email_code: (hint) => `We sent a 6-digit code to ${hint || "your email"}.`,
@@ -43,12 +54,16 @@ export function SignInForm() {
   const [googlePending, setGooglePending] = useState(false);
   const busy = fetchStatus === "fetching";
 
-  const form = useForm<Values>({ resolver: zodResolver(schema), defaultValues: { email: "", password: "" } });
+  const form = useForm<Values>({
+    resolver: zodResolver(schema),
+    defaultValues: { email: "", password: "" },
+  });
   const typedEmail = useWatch({ control: form.control, name: "email" });
 
   const showError = (error: unknown) => {
     const view = authErrorView(error);
-    if (view.field === "email" || view.field === "password") form.setError(view.field, { message: view.message });
+    if (view.field === "email" || view.field === "password")
+      form.setError(view.field, { message: view.message });
     else setFormError(view.message);
   };
 
@@ -69,16 +84,28 @@ export function SignInForm() {
           : (["totp", "phone_code", "email_code"] as const);
       const factor = order.map((s) => factors.find((f) => f.strategy === s)).find(Boolean);
       if (!factor) {
-        setFormError("This account needs a sign-in step we don't support yet. Contact support for help.");
+        setFormError(
+          "This account needs a sign-in step we don't support yet. Contact support for help.",
+        );
         return;
       }
       const kind = factor.strategy as SecondStep["kind"];
-      const hint = "safeIdentifier" in factor && typeof factor.safeIdentifier === "string" ? factor.safeIdentifier : "";
+      const hint =
+        "safeIdentifier" in factor && typeof factor.safeIdentifier === "string"
+          ? factor.safeIdentifier
+          : "";
       if (kind === "email_code" || kind === "phone_code") {
-        const { error } = kind === "email_code" ? await signIn.mfa.sendEmailCode() : await signIn.mfa.sendPhoneCode();
+        const { error } =
+          kind === "email_code"
+            ? await signIn.mfa.sendEmailCode()
+            : await signIn.mfa.sendPhoneCode();
         if (error) return showError(error);
       }
-      setSecondStep({ kind, hint, reason: signIn.status === "needs_client_trust" ? "new_device" : "two_step" });
+      setSecondStep({
+        kind,
+        hint,
+        reason: signIn.status === "needs_client_trust" ? "new_device" : "two_step",
+      });
       return;
     }
     setFormError("We couldn't finish signing you in. Try again.");
@@ -86,7 +113,10 @@ export function SignInForm() {
 
   const onSubmit = async (values: Values) => {
     setFormError(null);
-    const { error } = await signIn.password({ emailAddress: values.email, password: values.password });
+    const { error } = await signIn.password({
+      emailAddress: values.email,
+      password: values.password,
+    });
     if (error) return showError(error);
     await continueSignIn();
   };
@@ -109,7 +139,9 @@ export function SignInForm() {
   const resendSecondStep = async () => {
     if (!secondStep || secondStep.kind === "totp") return false;
     const { error } =
-      secondStep.kind === "email_code" ? await signIn.mfa.sendEmailCode() : await signIn.mfa.sendPhoneCode();
+      secondStep.kind === "email_code"
+        ? await signIn.mfa.sendEmailCode()
+        : await signIn.mfa.sendPhoneCode();
     if (error) {
       setCodeError(authErrorView(error).message);
       return false;
@@ -123,7 +155,10 @@ export function SignInForm() {
     const { error } = await signIn.sso({
       strategy: "oauth_google",
       redirectUrl: new URL(target(), window.location.origin).toString(),
-      redirectCallbackUrl: new URL(withRedirect("/sign-in/sso-callback"), window.location.origin).toString(),
+      redirectCallbackUrl: new URL(
+        withRedirect("/sign-in/sso-callback"),
+        window.location.origin,
+      ).toString(),
     });
     // On success the browser is already leaving for Google.
     if (error) {
@@ -175,7 +210,10 @@ export function SignInForm() {
       footer={
         <>
           New to OneDesk?{" "}
-          <Link className="text-primary rounded-sm font-semibold underline-offset-4 hover:underline" href={withRedirect("/sign-up")}>
+          <Link
+            className="text-primary rounded-sm font-semibold underline-offset-4 hover:underline"
+            href={withRedirect("/sign-up")}
+          >
             Create an account
           </Link>
         </>
@@ -192,7 +230,13 @@ export function SignInForm() {
               <FormItem>
                 <FormLabel>Email</FormLabel>
                 <FormControl>
-                  <Input {...field} type="email" autoComplete="email" inputMode="email" className="h-10" />
+                  <Input
+                    {...field}
+                    type="email"
+                    autoComplete="email"
+                    inputMode="email"
+                    className="h-10"
+                  />
                 </FormControl>
                 <FormMessage />
               </FormItem>
@@ -222,7 +266,12 @@ export function SignInForm() {
             )}
           />
           <FormAlert message={formError} />
-          <Button type="submit" size="lg" className="text-button w-full" disabled={busy || googlePending}>
+          <Button
+            type="submit"
+            size="lg"
+            className="text-button w-full"
+            disabled={busy || googlePending}
+          >
             {busy ? <Spinner /> : null}
             Sign in
           </Button>

@@ -9,7 +9,14 @@ import { useForm, useWatch } from "react-hook-form";
 import { z } from "zod";
 import { Button } from "~/components/ui/button";
 import { Checkbox } from "~/components/ui/checkbox";
-import { Form, FormControl, FormField, FormItem, FormLabel, FormMessage } from "~/components/ui/form";
+import {
+  Form,
+  FormControl,
+  FormField,
+  FormItem,
+  FormLabel,
+  FormMessage,
+} from "~/components/ui/form";
 import { Input } from "~/components/ui/input";
 import { Spinner } from "~/components/ui/spinner";
 import { useAfterAuth } from "~/hooks/use-after-auth";
@@ -99,7 +106,10 @@ export function ResetPasswordForm() {
   };
 
   const backToSignIn = (
-    <Link className="text-primary rounded-sm font-semibold underline-offset-4 hover:underline" href={withRedirect("/sign-in")}>
+    <Link
+      className="text-primary rounded-sm font-semibold underline-offset-4 hover:underline"
+      href={withRedirect("/sign-in")}
+    >
       Back to sign in
     </Link>
   );
@@ -110,8 +120,8 @@ export function ResetPasswordForm() {
         title="Check your email"
         description={
           <>
-            If <span className="text-foreground font-semibold">{first.getValues("email")}</span> has an account, we sent it a
-            6-digit code.
+            If <span className="text-foreground font-semibold">{first.getValues("email")}</span> has
+            an account, we sent it a 6-digit code.
           </>
         }
         footer={backToSignIn}
@@ -125,7 +135,11 @@ export function ResetPasswordForm() {
     return (
       <AuthCard title="Choose a new password" footer={backToSignIn}>
         <Form {...second}>
-          <form className="flex flex-col gap-5" onSubmit={second.handleSubmit(savePassword)} noValidate>
+          <form
+            className="flex flex-col gap-5"
+            onSubmit={second.handleSubmit(savePassword)}
+            noValidate
+          >
             <FormField
               control={second.control}
               name="password"
@@ -136,7 +150,11 @@ export function ResetPasswordForm() {
                     <PasswordInput {...field} autoComplete="new-password" autoFocus />
                   </FormControl>
                   <FormMessage />
-                  <PasswordStrength id={strengthId} password={newPassword} email={first.getValues("email")} />
+                  <PasswordStrength
+                    id={strengthId}
+                    password={newPassword}
+                    email={first.getValues("email")}
+                  />
                 </FormItem>
               )}
             />
@@ -146,7 +164,10 @@ export function ResetPasswordForm() {
               render={({ field }) => (
                 <FormItem className="flex flex-row items-center gap-3">
                   <FormControl>
-                    <Checkbox checked={field.value} onCheckedChange={(v) => field.onChange(v === true)} />
+                    <Checkbox
+                      checked={field.value}
+                      onCheckedChange={(v) => field.onChange(v === true)}
+                    />
                   </FormControl>
                   <FormLabel className="font-normal">Sign out of other devices</FormLabel>
                 </FormItem>
@@ -178,7 +199,14 @@ export function ResetPasswordForm() {
               <FormItem>
                 <FormLabel>Email</FormLabel>
                 <FormControl>
-                  <Input {...field} type="email" autoComplete="email" inputMode="email" className="h-10" autoFocus />
+                  <Input
+                    {...field}
+                    type="email"
+                    autoComplete="email"
+                    inputMode="email"
+                    className="h-10"
+                    autoFocus
+                  />
                 </FormControl>
                 <FormMessage />
               </FormItem>

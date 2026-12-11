@@ -20,14 +20,16 @@ export type ClerkSessionClaims = {
 };
 
 export type ClerkVerifyResult =
-  | { ok: true; claims: ClerkSessionClaims }
-  | { ok: false; reason: string };
-
+  { ok: true; claims: ClerkSessionClaims } | { ok: false; reason: string };
 
 function headerCategory(token: string): unknown {
   try {
-    const header: unknown = JSON.parse(Buffer.from(token.split(".")[0] ?? "", "base64url").toString("utf8"));
-    return typeof header === "object" && header !== null && "cat" in header ? header.cat : undefined;
+    const header: unknown = JSON.parse(
+      Buffer.from(token.split(".")[0] ?? "", "base64url").toString("utf8"),
+    );
+    return typeof header === "object" && header !== null && "cat" in header
+      ? header.cat
+      : undefined;
   } catch {
     return undefined;
   }
@@ -50,7 +52,8 @@ function clerkReason(error: unknown): string {
 export async function verifyClerkSessionToken(token: string): Promise<ClerkVerifyResult> {
   // verifyToken also accepts JWT-template tokens signed by the same instance; only
   // real session tokens may open a session here.
-  if (headerCategory(token) !== CLERK_SESSION_TOKEN_CATEGORY) return { ok: false, reason: "not-session-token" };
+  if (headerCategory(token) !== CLERK_SESSION_TOKEN_CATEGORY)
+    return { ok: false, reason: "not-session-token" };
   try {
     const claims = await verifyToken(token, {
       jwtKey: env.CLERK_JWT_KEY,

@@ -20,7 +20,9 @@ export function installTestAuthEnv(): void {
   // Always fresh throwaway values: tests must never pick up real keys from a .env.
   const { publicKey, privateKey } = generateKeyPairSync("rsa", { modulusLength: 2048 });
   process.env.CLERK_JWT_KEY = publicKey.export({ type: "spki", format: "pem" }).toString();
-  process.env.TEST_CLERK_PRIVATE_KEY = privateKey.export({ type: "pkcs8", format: "pem" }).toString();
+  process.env.TEST_CLERK_PRIVATE_KEY = privateKey
+    .export({ type: "pkcs8", format: "pem" })
+    .toString();
   process.env.ENCRYPTION_KEY = randomBytes(32).toString("base64");
   process.env.ENCRYPTION_KEY_VERSION = "1";
   delete process.env.ENCRYPTION_KEYS_PREVIOUS;
@@ -107,7 +109,8 @@ export function clerkUserEvent(
   type: "user.created" | "user.updated" | "user.deleted",
   user: { id: string; email?: string; firstName?: string | null; lastName?: string | null },
 ): unknown {
-  if (type === "user.deleted") return { type, object: "event", data: { id: user.id, deleted: true } };
+  if (type === "user.deleted")
+    return { type, object: "event", data: { id: user.id, deleted: true } };
   const emailId = `idn_${user.id}`;
   return {
     type,

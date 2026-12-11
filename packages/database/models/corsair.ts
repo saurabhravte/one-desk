@@ -81,7 +81,9 @@ export const corsairPermissionsTable = pgTable(
     endpoint: text("endpoint").notNull(),
     args: text("args").notNull(),
     tenantId: text("tenant_id").notNull(),
-    status: text("status").notNull().default(sql`'pending'`),
+    status: text("status")
+      .notNull()
+      .default(sql`'pending'`),
     // Corsair stores this as text (ISO string), not timestamptz.
     expiresAt: text("expires_at").notNull(),
     error: text("error"),

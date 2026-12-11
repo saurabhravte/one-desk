@@ -3,7 +3,9 @@ import { cn, TYPE_SCALE } from "./utils";
 
 describe("cn", () => {
   it.each(TYPE_SCALE)("keeps a text colour next to text-%s", (size) => {
-    expect(cn("text-primary-foreground", `text-${size}`)).toBe(`text-primary-foreground text-${size}`);
+    expect(cn("text-primary-foreground", `text-${size}`)).toBe(
+      `text-primary-foreground text-${size}`,
+    );
     expect(cn(`text-${size}`, "text-muted-foreground")).toBe(`text-${size} text-muted-foreground`);
   });
 

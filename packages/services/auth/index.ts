@@ -28,7 +28,9 @@ const JWT_SHAPE = /^[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$/;
 /** Reads only the JOSE header, to refuse `alg: none` / unexpected algorithms early. */
 function headerAlg(token: string): string | null {
   try {
-    const header = JSON.parse(Buffer.from(token.split(".")[0] ?? "", "base64url").toString("utf8")) as {
+    const header = JSON.parse(
+      Buffer.from(token.split(".")[0] ?? "", "base64url").toString("utf8"),
+    ) as {
       alg?: unknown;
     };
     return typeof header.alg === "string" ? header.alg : null;
@@ -79,7 +81,10 @@ class AuthService {
     const sessions = await listActiveClerkSessions(clerkId);
     return sessions
       .map((s) => toAuthSession(s, currentSessionId))
-      .sort((a, b) => Number(b.isCurrent) - Number(a.isCurrent) || b.lastActiveAt.localeCompare(a.lastActiveAt));
+      .sort(
+        (a, b) =>
+          Number(b.isCurrent) - Number(a.isCurrent) || b.lastActiveAt.localeCompare(a.lastActiveAt),
+      );
   }
 
   /** Signs out another device. The current one uses "Sign out" instead. */
@@ -88,7 +93,10 @@ class AuthService {
     sessionId: string,
   ): Promise<void> {
     if (sessionId === auth.sessionId) {
-      throw new ValidationError("cannot revoke current session", "To sign out of this device, use Sign out.");
+      throw new ValidationError(
+        "cannot revoke current session",
+        "To sign out of this device, use Sign out.",
+      );
     }
     const session = await getClerkSession(sessionId);
     // Someone else's session looks exactly like a missing one (SECURITY §10).

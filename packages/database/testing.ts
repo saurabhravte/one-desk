@@ -24,7 +24,8 @@ function explainConnectError(error: unknown, adminUrl: string): string {
   const url = new URL(adminUrl);
   const where = `${url.username}@${url.hostname}:${url.port || "5432"}`;
   const code = (error as { code?: string } | null)?.code;
-  const fix = "Set TEST_DATABASE_ADMIN_URL in the root .env to a Postgres superuser (see docs/SETUP.md, Tests).";
+  const fix =
+    "Set TEST_DATABASE_ADMIN_URL in the root .env to a Postgres superuser (see docs/SETUP.md, Tests).";
   if (code === "28P01") {
     return `Tests can't sign in to Postgres as ${where}: wrong password. If you also have Postgres installed outside Docker, it may be the one answering on that port. ${fix}`;
   }

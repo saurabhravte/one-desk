@@ -46,7 +46,8 @@ const SECRET_PATTERNS: ReadonlyArray<RegExp> = [
 function isSensitiveKey(key: string): boolean {
   const normalized = key.toLowerCase().replace(/[-_]/g, "");
   return (
-    SENSITIVE_KEYS.has(normalized) || SENSITIVE_SUFFIXES.some((suffix) => normalized.endsWith(suffix))
+    SENSITIVE_KEYS.has(normalized) ||
+    SENSITIVE_SUFFIXES.some((suffix) => normalized.endsWith(suffix))
   );
 }
 

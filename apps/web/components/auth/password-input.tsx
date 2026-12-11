@@ -6,7 +6,10 @@ import { Input } from "~/components/ui/input";
 import { cn } from "~/lib/utils";
 
 /** Password field with a show/hide toggle (FR-A4). */
-export function PasswordInput({ className, ...props }: Omit<React.ComponentProps<typeof Input>, "type">) {
+export function PasswordInput({
+  className,
+  ...props
+}: Omit<React.ComponentProps<typeof Input>, "type">) {
   const [visible, setVisible] = useState(false);
   return (
     <div className="relative">

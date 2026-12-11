@@ -62,7 +62,9 @@ export function createApp(options: AppOptions): express.Express {
     });
     // Behind a guard the page cannot fetch /openapi.json without the token, so the
     // document is embedded in the page itself.
-    const reference = access ? apiReference({ content: openApiDocument }) : apiReference({ url: "/openapi.json" });
+    const reference = access
+      ? apiReference({ content: openApiDocument })
+      : apiReference({ url: "/openapi.json" });
     app.use("/docs", docsHelmet(production), ...guard, reference);
     logger.debug(`API docs: ${env.BASE_URL}/docs`);
   }

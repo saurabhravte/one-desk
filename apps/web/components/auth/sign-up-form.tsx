@@ -7,7 +7,14 @@ import { useId, useState } from "react";
 import { useForm, useWatch } from "react-hook-form";
 import { z } from "zod";
 import { Button } from "~/components/ui/button";
-import { Form, FormControl, FormField, FormItem, FormLabel, FormMessage } from "~/components/ui/form";
+import {
+  Form,
+  FormControl,
+  FormField,
+  FormItem,
+  FormLabel,
+  FormMessage,
+} from "~/components/ui/form";
 import { Input } from "~/components/ui/input";
 import { Spinner } from "~/components/ui/spinner";
 import { useAfterAuth } from "~/hooks/use-after-auth";
@@ -21,7 +28,11 @@ import { PasswordInput } from "./password-input";
 import { PasswordStrength } from "./password-strength";
 
 const schema = z.object({
-  firstName: z.string().trim().min(1, "Enter your first name.").max(100, "Use 100 characters or fewer."),
+  firstName: z
+    .string()
+    .trim()
+    .min(1, "Enter your first name.")
+    .max(100, "Use 100 characters or fewer."),
   lastName: z.string().trim().max(100, "Use 100 characters or fewer."),
   email: emailSchema,
   password: passwordSchema,
@@ -95,7 +106,10 @@ export function SignUpForm() {
     const { error } = await signUp.sso({
       strategy: "oauth_google",
       redirectUrl: new URL(target(), window.location.origin).toString(),
-      redirectCallbackUrl: new URL(withRedirect("/sign-in/sso-callback"), window.location.origin).toString(),
+      redirectCallbackUrl: new URL(
+        withRedirect("/sign-in/sso-callback"),
+        window.location.origin,
+      ).toString(),
     });
     if (error) {
       setGooglePending(false);
@@ -109,7 +123,8 @@ export function SignUpForm() {
         title="Check your email"
         description={
           <>
-            We sent a 6-digit code to <span className="text-foreground font-semibold">{form.getValues("email")}</span>. Enter
+            We sent a 6-digit code to{" "}
+            <span className="text-foreground font-semibold">{form.getValues("email")}</span>. Enter
             it to confirm it&apos;s you.
           </>
         }
@@ -127,7 +142,13 @@ export function SignUpForm() {
           </button>
         }
       >
-        <CodeStep onSubmit={verify} onResend={resend} pending={busy} error={codeError} submitLabel="Create account" />
+        <CodeStep
+          onSubmit={verify}
+          onResend={resend}
+          pending={busy}
+          error={codeError}
+          submitLabel="Create account"
+        />
       </AuthCard>
     );
   }
@@ -139,7 +160,10 @@ export function SignUpForm() {
       footer={
         <>
           Already have an account?{" "}
-          <Link className="text-primary rounded-sm font-semibold underline-offset-4 hover:underline" href={withRedirect("/sign-in")}>
+          <Link
+            className="text-primary rounded-sm font-semibold underline-offset-4 hover:underline"
+            href={withRedirect("/sign-in")}
+          >
             Sign in
           </Link>
         </>
@@ -186,7 +210,13 @@ export function SignUpForm() {
               <FormItem>
                 <FormLabel>Email</FormLabel>
                 <FormControl>
-                  <Input {...field} type="email" autoComplete="email" inputMode="email" className="h-10" />
+                  <Input
+                    {...field}
+                    type="email"
+                    autoComplete="email"
+                    inputMode="email"
+                    className="h-10"
+                  />
                 </FormControl>
                 <FormMessage />
               </FormItem>
@@ -210,7 +240,12 @@ export function SignUpForm() {
           <FormAlert message={formError} />
           {/* Clerk bot protection renders its challenge here when needed. */}
           <div id="clerk-captcha" />
-          <Button type="submit" size="lg" className="text-button w-full" disabled={busy || googlePending}>
+          <Button
+            type="submit"
+            size="lg"
+            className="text-button w-full"
+            disabled={busy || googlePending}
+          >
             {busy ? <Spinner /> : null}
             Create account
           </Button>

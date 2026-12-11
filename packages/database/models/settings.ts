@@ -21,7 +21,10 @@ export const userSettingsTable = pgTable(
     timezone: text("timezone").notNull().default("UTC"),
     undoSendSeconds: smallint("undo_send_seconds").notNull().default(10),
     shortcutsEnabled: boolean("shortcuts_enabled").notNull().default(true),
-    customShortcuts: jsonb("custom_shortcuts").$type<Record<string, string>>().notNull().default({}),
+    customShortcuts: jsonb("custom_shortcuts")
+      .$type<Record<string, string>>()
+      .notNull()
+      .default({}),
     onboarding: jsonb("onboarding").$type<Record<string, boolean>>().notNull().default({}),
     ...timestamps(),
   },

@@ -12,11 +12,7 @@ async function connect(url: string): Promise<Client> {
 }
 
 /** Runs `fn` as app_user inside a transaction scoped to `userId` (what withUserTx does). */
-async function asUser<T>(
-  client: Client,
-  userId: string | null,
-  fn: () => Promise<T>,
-): Promise<T> {
+async function asUser<T>(client: Client, userId: string | null, fn: () => Promise<T>): Promise<T> {
   await client.query("BEGIN");
   try {
     if (userId) await client.query("SELECT set_config('app.current_user_id', $1, true)", [userId]);
@@ -133,9 +129,10 @@ describe("row-level security", () => {
 
   it("keeps app_user away from system-only and Corsair tables", async () => {
     for (const table of ["webhook_events", "corsair_accounts", "corsair_permissions"]) {
-      await expect(asUser(user, userA, () => user.query(`SELECT 1 FROM ${table}`)), table).rejects.toThrow(
-        /permission denied/,
-      );
+      await expect(
+        asUser(user, userA, () => user.query(`SELECT 1 FROM ${table}`)),
+        table,
+      ).rejects.toThrow(/permission denied/);
     }
   });
 
@@ -147,12 +144,12 @@ describe("row-level security", () => {
 
 describe("schema housekeeping", () => {
   it("maintains updated_at with the set_updated_at trigger", async () => {
-    const before = (await system.query("SELECT updated_at FROM users WHERE id = $1", [userA])).rows[0]
-      .updated_at as Date;
+    const before = (await system.query("SELECT updated_at FROM users WHERE id = $1", [userA]))
+      .rows[0].updated_at as Date;
     await new Promise((resolve) => setTimeout(resolve, 10));
     await system.query("UPDATE users SET first_name = 'Anna' WHERE id = $1", [userA]);
-    const after = (await system.query("SELECT updated_at FROM users WHERE id = $1", [userA])).rows[0]
-      .updated_at as Date;
+    const after = (await system.query("SELECT updated_at FROM users WHERE id = $1", [userA]))
+      .rows[0].updated_at as Date;
     expect(after.getTime()).toBeGreaterThan(before.getTime());
   });
 
@@ -166,15 +163,18 @@ describe("schema housekeeping", () => {
   it("deletes a user's settings and history with the user (ON DELETE CASCADE)", async () => {
     await system.query("DELETE FROM users WHERE id = $1", [userA]);
     for (const table of ["user_settings", "history_log"]) {
-      const { rows } = await system.query(`SELECT count(*)::int AS n FROM ${table} WHERE user_id = $1`, [
-        userA,
-      ]);
+      const { rows } = await system.query(
+        `SELECT count(*)::int AS n FROM ${table} WHERE user_id = $1`,
+        [userA],
+      );
       expect(rows[0].n, table).toBe(0);
     }
   });
 
   it("has pgvector 0.8 or newer", async () => {
-    const { rows } = await system.query("SELECT extversion FROM pg_extension WHERE extname = 'vector'");
+    const { rows } = await system.query(
+      "SELECT extversion FROM pg_extension WHERE extname = 'vector'",
+    );
     const [major, minor] = String(rows[0].extversion).split(".").map(Number);
     expect((major ?? 0) * 100 + (minor ?? 0)).toBeGreaterThanOrEqual(8);
   });

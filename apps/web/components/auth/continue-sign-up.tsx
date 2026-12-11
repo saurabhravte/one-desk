@@ -7,7 +7,14 @@ import { useState } from "react";
 import { useForm } from "react-hook-form";
 import { z } from "zod";
 import { Button } from "~/components/ui/button";
-import { Form, FormControl, FormField, FormItem, FormLabel, FormMessage } from "~/components/ui/form";
+import {
+  Form,
+  FormControl,
+  FormField,
+  FormItem,
+  FormLabel,
+  FormMessage,
+} from "~/components/ui/form";
 import { Input } from "~/components/ui/input";
 import { Spinner } from "~/components/ui/spinner";
 import { useAfterAuth } from "~/hooks/use-after-auth";
@@ -16,7 +23,11 @@ import { AuthCard } from "./auth-card";
 import { FormAlert } from "./form-alert";
 
 const schema = z.object({
-  firstName: z.string().trim().min(1, "Enter your first name.").max(100, "Use 100 characters or fewer."),
+  firstName: z
+    .string()
+    .trim()
+    .min(1, "Enter your first name.")
+    .max(100, "Use 100 characters or fewer."),
   lastName: z.string().trim().max(100, "Use 100 characters or fewer."),
 });
 type Values = z.infer<typeof schema>;
@@ -54,21 +65,32 @@ export function ContinueSignUp() {
   };
 
   const startOver = (
-    <Link className="text-primary rounded-sm font-semibold underline-offset-4 hover:underline" href={withRedirect("/sign-up")}>
+    <Link
+      className="text-primary rounded-sm font-semibold underline-offset-4 hover:underline"
+      href={withRedirect("/sign-up")}
+    >
       Start over
     </Link>
   );
 
   if (signUp.status !== "missing_requirements" || !supported) {
     return (
-      <AuthCard title="Let's start again" description="This sign-up has expired or needs something we can't ask for here." footer={startOver}>
+      <AuthCard
+        title="Let's start again"
+        description="This sign-up has expired or needs something we can't ask for here."
+        footer={startOver}
+      >
         <span />
       </AuthCard>
     );
   }
 
   return (
-    <AuthCard title="Almost there" description="Tell us your name so we can greet you properly." footer={startOver}>
+    <AuthCard
+      title="Almost there"
+      description="Tell us your name so we can greet you properly."
+      footer={startOver}
+    >
       <Form {...form}>
         <form className="flex flex-col gap-5" onSubmit={form.handleSubmit(onSubmit)} noValidate>
           <FormField

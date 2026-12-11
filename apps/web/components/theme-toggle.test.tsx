@@ -22,7 +22,8 @@ describe("ThemeToggle", () => {
     renderToggle();
     const group = screen.getByRole("radiogroup", { name: "Colour theme" });
     expect(group).toBeTruthy();
-    for (const name of ["Light", "Dark", "System"]) expect(screen.getByRole("radio", { name })).toBeTruthy();
+    for (const name of ["Light", "Dark", "System"])
+      expect(screen.getByRole("radio", { name })).toBeTruthy();
     expect(screen.getByRole("radio", { name: "System" }).getAttribute("aria-checked")).toBe("true");
   });
 

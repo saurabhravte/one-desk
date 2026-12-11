@@ -27,7 +27,9 @@ export async function runInitSql(adminUrl: string): Promise<void> {
 async function main() {
   const adminUrl = process.env.DATABASE_ADMIN_URL;
   if (!adminUrl) {
-    throw new Error("DATABASE_ADMIN_URL is not set (superuser postgres:// URL to the target database).");
+    throw new Error(
+      "DATABASE_ADMIN_URL is not set (superuser postgres:// URL to the target database).",
+    );
   }
   await runInitSql(adminUrl);
   console.log("Database roles and extensions are ready.");

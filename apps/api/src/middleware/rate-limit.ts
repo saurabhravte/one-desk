@@ -21,7 +21,10 @@ export function ipRateLimit(group: IpRateLimitGroup, config: RateLimitConfig): R
     legacyHeaders: false,
     handler: (_req, res) => {
       res.status(429).json({
-        error: { code: "TOO_MANY_REQUESTS", message: "Too many requests. Wait a minute and try again." },
+        error: {
+          code: "TOO_MANY_REQUESTS",
+          message: "Too many requests. Wait a minute and try again.",
+        },
       });
     },
   });

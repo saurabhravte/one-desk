@@ -27,7 +27,6 @@ vi.mock("../clients/clerk", async (importOriginal) => ({
   deleteClerkUser: clerk.deleteClerkUser,
 }));
 
-
 const adminUrl = testDatabaseUrls(process.env.TEST_DB ?? "onedesk_test_services").admin;
 const users = new UserService();
 const history = new HistoryService();
@@ -40,13 +39,17 @@ async function seedUser(clerkId: string): Promise<string> {
     lastName: null,
     imageUrl: null,
   });
-  await withSystemTx((tx) => history.log(tx, userId, { action: "login", source: "user", summary: "Signed in" }));
+  await withSystemTx((tx) =>
+    history.log(tx, userId, { action: "login", source: "user", summary: "Signed in" }),
+  );
   await systemDb
     .insert(corsairIntegrationsTable)
     .values({ id: "int_gmail", name: "gmail" })
     .onConflictDoNothing();
   const accountId = `acc_${clerkId}`;
-  await systemDb.insert(corsairAccountsTable).values({ id: accountId, tenantId: userId, integrationId: "int_gmail" });
+  await systemDb
+    .insert(corsairAccountsTable)
+    .values({ id: accountId, tenantId: userId, integrationId: "int_gmail" });
   await systemDb.insert(corsairEntitiesTable).values({
     id: `ent_${clerkId}`,
     accountId,
@@ -54,7 +57,9 @@ async function seedUser(clerkId: string): Promise<string> {
     entityType: "message",
     version: "1",
   });
-  await systemDb.insert(corsairEventsTable).values({ id: `evt_${clerkId}`, accountId, eventType: "message.new" });
+  await systemDb
+    .insert(corsairEventsTable)
+    .values({ id: `evt_${clerkId}`, accountId, eventType: "message.new" });
   await systemDb.insert(corsairPermissionsTable).values({
     id: `perm_${clerkId}`,
     token: `tok_${clerkId}`,
@@ -70,11 +75,24 @@ async function seedUser(clerkId: string): Promise<string> {
 async function counts(userId: string) {
   return {
     users: (await systemDb.select().from(usersTable).where(eq(usersTable.id, userId))).length,
-    settings: (await systemDb.select().from(userSettingsTable).where(eq(userSettingsTable.userId, userId))).length,
-    history: (await systemDb.select().from(historyLogTable).where(eq(historyLogTable.userId, userId))).length,
-    accounts: (await systemDb.select().from(corsairAccountsTable).where(eq(corsairAccountsTable.tenantId, userId))).length,
-    permissions: (await systemDb.select().from(corsairPermissionsTable).where(eq(corsairPermissionsTable.tenantId, userId)))
-      .length,
+    settings: (
+      await systemDb.select().from(userSettingsTable).where(eq(userSettingsTable.userId, userId))
+    ).length,
+    history: (
+      await systemDb.select().from(historyLogTable).where(eq(historyLogTable.userId, userId))
+    ).length,
+    accounts: (
+      await systemDb
+        .select()
+        .from(corsairAccountsTable)
+        .where(eq(corsairAccountsTable.tenantId, userId))
+    ).length,
+    permissions: (
+      await systemDb
+        .select()
+        .from(corsairPermissionsTable)
+        .where(eq(corsairPermissionsTable.tenantId, userId))
+    ).length,
   };
 }
 
@@ -88,15 +106,43 @@ describe("UserService.deleteAccount", () => {
   it("removes all of the user's rows, Corsair included, and leaves others alone", async () => {
     const mine = await seedUser("user_me");
     const theirs = await seedUser("user_them");
-    expect(await counts(mine)).toMatchObject({ users: 1, settings: 1, history: 1, accounts: 1, permissions: 1 });
+    expect(await counts(mine)).toMatchObject({
+      users: 1,
+      settings: 1,
+      history: 1,
+      accounts: 1,
+      permissions: 1,
+    });
 
     await users.deleteAccount(mine, "user_me");
 
-    expect(await counts(mine)).toMatchObject({ users: 0, settings: 0, history: 0, accounts: 0, permissions: 0 });
-    expect(await systemDb.select().from(corsairEntitiesTable).where(eq(corsairEntitiesTable.accountId, "acc_user_me"))).toHaveLength(0);
-    expect(await systemDb.select().from(corsairEventsTable).where(eq(corsairEventsTable.accountId, "acc_user_me"))).toHaveLength(0);
+    expect(await counts(mine)).toMatchObject({
+      users: 0,
+      settings: 0,
+      history: 0,
+      accounts: 0,
+      permissions: 0,
+    });
+    expect(
+      await systemDb
+        .select()
+        .from(corsairEntitiesTable)
+        .where(eq(corsairEntitiesTable.accountId, "acc_user_me")),
+    ).toHaveLength(0);
+    expect(
+      await systemDb
+        .select()
+        .from(corsairEventsTable)
+        .where(eq(corsairEventsTable.accountId, "acc_user_me")),
+    ).toHaveLength(0);
 
-    expect(await counts(theirs)).toMatchObject({ users: 1, settings: 1, history: 1, accounts: 1, permissions: 1 });
+    expect(await counts(theirs)).toMatchObject({
+      users: 1,
+      settings: 1,
+      history: 1,
+      accounts: 1,
+      permissions: 1,
+    });
     expect(await systemDb.select().from(corsairEntitiesTable)).toHaveLength(1);
     expect(clerk.deleteClerkUser).toHaveBeenCalledExactlyOnceWith("user_me");
   });

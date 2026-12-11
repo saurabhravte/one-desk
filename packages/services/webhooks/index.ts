@@ -21,7 +21,12 @@ import type { WebhookOutcome, WebhookProvider } from "./model";
 
 export type ClerkHeaders = SvixHeaders;
 
-const HANDLED_CLERK_EVENTS = new Set(["user.created", "user.updated", "user.deleted", "session.created"]);
+const HANDLED_CLERK_EVENTS = new Set([
+  "user.created",
+  "user.updated",
+  "user.deleted",
+  "session.created",
+]);
 
 class WebhooksService {
   constructor(
@@ -33,7 +38,11 @@ class WebhooksService {
    * Records the event once. A duplicate of a processed/skipped event returns false;
    * a retry of a FAILED event is claimed again so the sender's retry can succeed.
    */
-  private async claim(provider: WebhookProvider, eventId: string, eventType: string): Promise<boolean> {
+  private async claim(
+    provider: WebhookProvider,
+    eventId: string,
+    eventType: string,
+  ): Promise<boolean> {
     const rows = await systemDb
       .insert(webhookEventsTable)
       .values({ provider, eventId, eventType })
@@ -59,7 +68,9 @@ class WebhooksService {
         userId: update.userId ?? null,
         processedAt: sql`now()`,
       })
-      .where(and(eq(webhookEventsTable.provider, provider), eq(webhookEventsTable.eventId, eventId)));
+      .where(
+        and(eq(webhookEventsTable.provider, provider), eq(webhookEventsTable.eventId, eventId)),
+      );
   }
 
   async handleClerk(rawBody: string, headers: ClerkHeaders): Promise<WebhookOutcome> {

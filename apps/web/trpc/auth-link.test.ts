@@ -15,7 +15,11 @@ const ok = () =>
 const unauthorized = () =>
   new Response(
     JSON.stringify({
-      error: { message: "Please sign in again.", code: -32001, data: { code: "UNAUTHORIZED", httpStatus: 401 } },
+      error: {
+        message: "Please sign in again.",
+        code: -32001,
+        data: { code: "UNAUTHORIZED", httpStatus: 401 },
+      },
     }),
     { status: 401, headers: { "content-type": "application/json" } },
   );
@@ -79,11 +83,18 @@ describe("bearer tRPC client", () => {
   it("does not retry other errors", async () => {
     vi.stubGlobal(
       "fetch",
-      vi.fn(async () =>
-        new Response(
-          JSON.stringify({ error: { message: "Not found.", code: -32004, data: { code: "NOT_FOUND", httpStatus: 404 } } }),
-          { status: 404, headers: { "content-type": "application/json" } },
-        ),
+      vi.fn(
+        async () =>
+          new Response(
+            JSON.stringify({
+              error: {
+                message: "Not found.",
+                code: -32004,
+                data: { code: "NOT_FOUND", httpStatus: 404 },
+              },
+            }),
+            { status: 404, headers: { "content-type": "application/json" } },
+          ),
       ),
     );
     const { api, onSessionEnded } = client(async () => "tok");

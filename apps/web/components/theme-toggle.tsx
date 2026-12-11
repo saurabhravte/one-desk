@@ -14,7 +14,7 @@ const OPTIONS = [
 
 type ThemeChoice = (typeof OPTIONS)[number]["value"];
 
-const noop = () => () => { };
+const noop = () => () => {};
 /** true in the browser after hydration, false on the server and during hydration. */
 function useHydrated(): boolean {
   return useSyncExternalStore(
@@ -28,10 +28,17 @@ function useHydrated(): boolean {
  * Light / Dark / System (DESIGN §2: system is the default). The saved choice only
  * exists in the browser, so nothing is shown as selected until after hydration.
  */
-export function ThemeToggle({ showLabels = false, className }: { showLabels?: boolean; className?: string }) {
+export function ThemeToggle({
+  showLabels = false,
+  className,
+}: {
+  showLabels?: boolean;
+  className?: string;
+}) {
   const { theme, setTheme } = useTheme();
   const hydrated = useHydrated();
-  const current: ThemeChoice | "" = hydrated && (theme === "light" || theme === "dark" || theme === "system") ? theme : "";
+  const current: ThemeChoice | "" =
+    hydrated && (theme === "light" || theme === "dark" || theme === "system") ? theme : "";
 
   return (
     <ToggleGroup

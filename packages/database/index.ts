@@ -37,7 +37,9 @@ let corsairPool: Pool | undefined;
 export function getCorsairPool(): Pool {
   if (!corsairPool) {
     if (!env.CORSAIR_DATABASE_URL) {
-      throw new Error("CORSAIR_DATABASE_URL is not set (postgres:// URL for the app_corsair role).");
+      throw new Error(
+        "CORSAIR_DATABASE_URL is not set (postgres:// URL for the app_corsair role).",
+      );
     }
     corsairPool = createPool(env.CORSAIR_DATABASE_URL, "corsair");
   }

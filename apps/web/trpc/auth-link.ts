@@ -9,7 +9,10 @@ export const FRESH_TOKEN = "freshToken" as const;
 export type GetToken = (options?: { skipCache?: boolean }) => Promise<string | null>;
 
 export function isUnauthorized(error: unknown): boolean {
-  return error instanceof TRPCClientError && (error.data as { code?: string } | undefined)?.code === "UNAUTHORIZED";
+  return (
+    error instanceof TRPCClientError &&
+    (error.data as { code?: string } | undefined)?.code === "UNAUTHORIZED"
+  );
 }
 
 export function wantsFreshToken(ops: Operation[]): boolean {
@@ -17,7 +20,10 @@ export function wantsFreshToken(ops: Operation[]): boolean {
 }
 
 /** Builds the Authorization header for a request (SECURITY §2). */
-export async function authHeaders(getToken: GetToken, ops: Operation[]): Promise<Record<string, string>> {
+export async function authHeaders(
+  getToken: GetToken,
+  ops: Operation[],
+): Promise<Record<string, string>> {
   const token = await getToken(wantsFreshToken(ops) ? { skipCache: true } : undefined);
   return token ? { authorization: `Bearer ${token}` } : {};
 }

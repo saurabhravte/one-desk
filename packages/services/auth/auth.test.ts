@@ -71,7 +71,13 @@ describe("AuthService.verify", () => {
     const [header, , signature] = signTestSessionToken({ sub: "user_a" }).split(".");
     const now = Math.floor(Date.now() / 1000);
     const payload = Buffer.from(
-      JSON.stringify({ sub: "user_admin", sid: "sess_x", iss: "https://clerk.onedesk.test", exp: now + 60, nbf: now - 5 }),
+      JSON.stringify({
+        sub: "user_admin",
+        sid: "sess_x",
+        iss: "https://clerk.onedesk.test",
+        exp: now + 60,
+        nbf: now - 5,
+      }),
     ).toString("base64url");
     await rejects(`${header}.${payload}.${signature}`);
   });

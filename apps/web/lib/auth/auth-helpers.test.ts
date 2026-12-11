@@ -1,7 +1,13 @@
 import { ClerkAPIResponseError } from "@clerk/nextjs/errors";
 import { describe, expect, it } from "vitest";
 import { authErrorView } from "./errors";
-import { codeSchema, emailSchema, PASSWORD_RULES, passwordSchema, passwordStrength } from "./password";
+import {
+  codeSchema,
+  emailSchema,
+  PASSWORD_RULES,
+  passwordSchema,
+  passwordStrength,
+} from "./password";
 import { DEFAULT_AFTER_AUTH, safeRedirect } from "./redirect";
 
 const ORIGIN = "https://onedesk.app";
@@ -11,7 +17,14 @@ function clerkError(
   options: { status?: number; meta?: Record<string, unknown>; retryAfter?: number } = {},
 ) {
   return new ClerkAPIResponseError("raw vendor message", {
-    data: [{ code, message: "raw vendor message", long_message: "raw vendor long message", meta: options.meta ?? {} }],
+    data: [
+      {
+        code,
+        message: "raw vendor message",
+        long_message: "raw vendor long message",
+        meta: options.meta ?? {},
+      },
+    ],
     status: options.status ?? 422,
     ...(options.retryAfter ? { retryAfter: options.retryAfter } : {}),
   });
@@ -66,15 +79,21 @@ describe("password rules and strength", () => {
       passwordStrength("violet2024abc", "priya@example.com").score,
     );
     expect(passwordStrength("aaaaaaa1").score).toBe(1);
-    expect(passwordStrength("Password1234").score).toBeLessThan(passwordStrength("Pebble7Cactus").score);
+    expect(passwordStrength("Password1234").score).toBeLessThan(
+      passwordStrength("Pebble7Cactus").score,
+    );
   });
 
   it("validates with plain messages", () => {
-    expect(passwordSchema.safeParse("abc").error?.issues[0]?.message).toMatch(/at least 8 characters/);
+    expect(passwordSchema.safeParse("abc").error?.issues[0]?.message).toMatch(
+      /at least 8 characters/,
+    );
     expect(passwordSchema.safeParse("x1".repeat(40)).error?.issues[0]?.message).toMatch(/72/);
     expect(passwordSchema.safeParse("goodpass1").success).toBe(true);
     expect(emailSchema.safeParse("  ").error?.issues[0]?.message).toBe("Enter your email address.");
-    expect(emailSchema.safeParse("nope").error?.issues[0]?.message).toBe("Enter a valid email address.");
+    expect(emailSchema.safeParse("nope").error?.issues[0]?.message).toBe(
+      "Enter a valid email address.",
+    );
     expect(codeSchema.safeParse("12a456").success).toBe(false);
     expect(codeSchema.safeParse("123456").success).toBe(true);
   });
@@ -82,28 +101,33 @@ describe("password rules and strength", () => {
 
 describe("authErrorView (plain language)", () => {
   it("maps a wrong password to the password field", () => {
-    expect(authErrorView(clerkError("form_password_incorrect", { meta: { param_name: "password" } }))).toEqual({
+    expect(
+      authErrorView(clerkError("form_password_incorrect", { meta: { param_name: "password" } })),
+    ).toEqual({
       message: "That password isn't right. Try again, or reset your password.",
       field: "password",
     });
   });
 
   it("maps an unknown email to the email field", () => {
-    expect(authErrorView(clerkError("form_identifier_not_found", { meta: { param_name: "identifier" } })).field).toBe(
-      "email",
-    );
+    expect(
+      authErrorView(clerkError("form_identifier_not_found", { meta: { param_name: "identifier" } }))
+        .field,
+    ).toBe("email");
   });
 
   it("explains a lockout with the wait time", () => {
-    const view = authErrorView(clerkError("user_locked", { status: 403, meta: { lockout_expires_in_seconds: 1800 } }));
+    const view = authErrorView(
+      clerkError("user_locked", { status: 403, meta: { lockout_expires_in_seconds: 1800 } }),
+    );
     expect(view.message).toContain("locked for 30 minutes");
     expect(view.field).toBeUndefined();
   });
 
   it("explains rate limiting", () => {
-    expect(authErrorView(clerkError("too_many_requests", { status: 429, retryAfter: 90 })).message).toBe(
-      "Too many tries. Wait 2 minutes and try again.",
-    );
+    expect(
+      authErrorView(clerkError("too_many_requests", { status: 429, retryAfter: 90 })).message,
+    ).toBe("Too many tries. Wait 2 minutes and try again.");
   });
 
   it("never shows vendor wording", () => {
@@ -111,6 +135,8 @@ describe("authErrorView (plain language)", () => {
       const { message } = authErrorView(clerkError(code));
       expect(message).not.toContain("raw vendor");
     }
-    expect(authErrorView(new Error("boom")).message).toBe("Something went wrong. Try again in a moment.");
+    expect(authErrorView(new Error("boom")).message).toBe(
+      "Something went wrong. Try again in a moment.",
+    );
   });
 });

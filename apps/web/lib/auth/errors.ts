@@ -29,7 +29,8 @@ const FIELD_BY_PARAM: Record<string, AuthField> = {
 };
 
 const MESSAGES: Record<string, string> = {
-  form_identifier_not_found: "We couldn't find an account with that email. Check it, or create an account.",
+  form_identifier_not_found:
+    "We couldn't find an account with that email. Check it, or create an account.",
   form_password_incorrect: "That password isn't right. Try again, or reset your password.",
   form_code_incorrect: "That code didn't match. Check your email and try again.",
   verification_expired: "That code has expired. Send a new one.",
@@ -39,8 +40,10 @@ const MESSAGES: Record<string, string> = {
     "This password has shown up in a data leak elsewhere. Choose a different one to keep your account safe.",
   form_password_length_too_short: "Use at least 8 characters.",
   form_password_length_too_long: "Use 72 characters or fewer.",
-  form_password_not_strong_enough: "Choose a stronger password: make it longer or mix in more kinds of characters.",
-  form_password_validation_failed: "Choose a stronger password: make it longer or mix in more kinds of characters.",
+  form_password_not_strong_enough:
+    "Choose a stronger password: make it longer or mix in more kinds of characters.",
+  form_password_validation_failed:
+    "Choose a stronger password: make it longer or mix in more kinds of characters.",
   form_param_format_invalid: "That doesn't look right. Check it and try again.",
   form_param_nil: "Fill in this field.",
   form_param_missing: "Fill in this field.",
@@ -51,7 +54,8 @@ const MESSAGES: Record<string, string> = {
   captcha_invalid: "We couldn't check that you're a person. Refresh the page and try again.",
   captcha_missing_token: "We couldn't check that you're a person. Refresh the page and try again.",
   oauth_access_denied: "Google sign-in was cancelled. Try again when you're ready.",
-  external_account_not_found: "We couldn't find an account for that Google login. Create an account first.",
+  external_account_not_found:
+    "We couldn't find an account for that Google login. Create an account first.",
   network_error: "You seem to be offline. Check your connection and try again.",
 };
 
@@ -74,7 +78,9 @@ export function authErrorView(error: unknown): AuthErrorView {
   }
   if (error.status === 429 || code === "too_many_requests") {
     const wait = error.retryAfter;
-    return { message: `Too many tries. Wait ${wait ? minutes(wait) : "a few minutes"} and try again.` };
+    return {
+      message: `Too many tries. Wait ${wait ? minutes(wait) : "a few minutes"} and try again.`,
+    };
   }
 
   const field = meta.paramName ? FIELD_BY_PARAM[meta.paramName] : undefined;
