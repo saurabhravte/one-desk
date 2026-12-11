@@ -11,39 +11,49 @@
 5. **Instant feedback.** Every click reacts within 100 ms (optimistic UI, pressed states, skeletons). No blocking spinners.
 6. **Keyboard optional, never required.**
 
-## 2. Colour tokens (OneDesk palette: burnt orange, smoke brown, steel blue)
+## 2. Colour tokens (palette v2: neutral greys, orange, violet; per reference B)
 
-Source: your poster palette (Revision 2 replaces the earlier monochrome brief). Implemented in `apps/web/app/globals.css` as raw tokens on `:root` (light) and `.dark` (dark, set by `next-themes` with `attribute="class"`; system default), then mapped onto the shadcn variables so every existing component picks them up.
+Palette v2 (2026-12-08, your request: "change the colour as per the reference image, for both dark and light mode") replaces the poster palette (cream / smoke brown / steel blue). Neutral grey page, white cards, one orange accent, violet as the second data colour. Data in `apps/web/lib/theme/tokens.ts`; CSS in `apps/web/app/globals.css` as raw `--od-*` tokens on `:root` (light) and `.dark` (dark, set by `next-themes` with `attribute="class"`; system default), then mapped onto the shadcn variables so every component picks them up. `lib/theme/contrast.test.ts` checks that both files agree and that every pair is readable (35 pairs per theme). Theme choice: Light / Dark / System (account menu and landing navbar).
 
-These tables are the source of truth for tokens, kept as data so a future mobile theme can mirror them (ARCHITECTURE §17). No hard-coded colours in TSX.
+These tables are the source of truth for tokens, kept as data so a future mobile theme can mirror them (ARCHITECTURE §17). No hard-coded colours in TSX (a test enforces it).
 
 ### 2.1 Raw palette
 
-| Role | Light | Dark | Use (share of page) |
+| Role | Light | Dark | Use |
 |---|---|---|---|
-| `--bg` background | `#F7F0E6` warm cream | `#1C110D` | page |
-| `--surface` cards, navbar, popovers | `#FFF9F1` | `#2A1A14` | surfaces |
-| `--text` | `#2A1A14` | `#F3EBE0` | body text |
-| `--muted` | `#7A6A5E` | `#B8A99A` | secondary text |
-| `--primary` burnt orange | `#C9521A` | `#F07A35` | CTAs, links, active nav, one bold frame/underline (~10–15%) |
-| `--primary-strong` (accessible text/button fill) | `#B94B18` | `#F07A35` | primary buttons and orange text at normal size (light mode) |
-| `--secondary` smoke brown | `#5A3524` | `#8A5239` | section backgrounds, borders, footer, secondary buttons |
-| `--secondary-text` | `#5A3524` | `#B36B4A` | brown used as text (dark mode needs the lighter shade) |
-| `--accent` steel blue | `#5B6F8C` | `#8FA3BF` | badges, hover glows, icons, focus rings (~5%; never large areas) |
+| `--od-bg` page | `#F6F6F5` | `#0E0E10` | page background |
+| `--od-surface` cards, popovers, top bar | `#FFFFFF` | `#18181B` | surfaces |
+| `--od-sidebar` | `#F6F6F5` (same as page, like the reference) | `#131316` | sidebar |
+| `--od-text` | `#18181B` | `#F4F4F5` | body text |
+| `--od-muted` | `#6B6B72` | `#A1A1AA` | secondary text |
+| `--od-primary` brand orange | `#F26B1D` | `#FB7A3C` | brand mark, chart series 1, large accents only in light mode |
+| `--od-primary-strong` accessible orange | `#C2410C` | `#FB8A4A` | buttons, orange text, icons at normal size |
+| `--od-secondary` / `--od-secondary-text` | `#F1F1EF` / `#52525B` | `#202024` / `#D4D4D8` | quiet buttons, toggles |
+| `--od-highlight` violet | `#6D28D9` | `#A78BFA` | focus ring, "Important", assistant series, AI chips |
+| `--od-success` green | `#15803D` | `#4ADE80` | "up" change lines only (always with an arrow and sign) |
+| destructive red | `#C81E1E` | `#F87171` | Delete / Disconnect / Remove and "down" change lines |
+| muted fill / sidebar hover | `#F1F1EF` / `#EEEEEC` | `#202024` / `#26262A` | hover, selected nav, toggles |
+| border / input border | `#E8E8E6` / `#88888F` | `#2A2A2E` / `#6B6B74` | dividers / field borders (WCAG 1.4.11) |
+| chart 1–5 | `#F26B1D`, `#7C3AED`, `#22C55E`, `#EAB308`, `#E4E4E7` | `#FB7A3C`, `#A78BFA`, `#4ADE80`, `#FACC15`, `#34343A` | data; chart-5 = empty / future dots |
 
-### 2.2 Contrast (WCAG 2.2, measured)
+### 2.2 Contrast (WCAG 2.2, measured; full list in `contrast.test.ts`)
 
 | Pair | Light | Dark |
 |---|---|---|
-| text / bg | 14.77 ✓ | 15.65 ✓ |
-| muted / bg, surface | 4.58 / 4.96 ✓ | 8.09 / 7.31 ✓ |
-| `--primary` as text / bg | 3.94 ✗ (large or decorative only) | 6.64 ✓ |
-| `--primary-strong` as text / bg | 4.55 ✓ | 6.64 ✓ |
-| button label on primary fill | `#FFF9F1` on `#B94B18`: 4.92 ✓ | `#1C110D` on `#F07A35`: 6.64 ✓ |
-| `--secondary` as text / bg | 9.42 ✓ | 2.95 ✗ → use `--secondary-text` `#B36B4A`: 4.51 ✓ |
-| accent as text / bg | 4.53 ✓ | 7.19 ✓ |
+| text / bg, surface | 16.38 / 17.72 ✓ | 17.54 / 16.12 ✓ |
+| muted / bg, surface | 4.89 / 5.29 ✓ | 7.52 / 6.91 ✓ |
+| muted on muted fill / sidebar hover | 4.68 / 4.55 ✓ | 6.33 / 5.88 ✓ |
+| brand orange `--od-primary` as text / surface | 3.05 ✗ (graphics and ≥ 24 px bold only) | 6.71 ✓ |
+| `--od-primary-strong` as text / surface, bg | 5.18 / 4.79 ✓ | 7.45 / 8.11 ✓ |
+| button label on primary fill | `#FFFFFF` on `#C2410C`: 5.18 ✓ | `#1A0B03` on `#FB7A3C`: 7.27 ✓ |
+| violet highlight / surface | 7.10 ✓ | 6.51 ✓ |
+| success green / surface | 5.02 ✓ | 10.17 ✓ |
+| destructive / surface; label on destructive fill | 5.74; 5.74 ✓ | 6.40; 6.98 ✓ |
+| icon on orange chip / violet chip (≥ 3) | 4.54 / 5.82 ✓ | 6.25 / 5.42 ✓ |
+| input border / surface, bg (≥ 3) | 3.52 / 3.26 ✓ | 3.36 / 3.66 ✓ |
+| chart dots 1 / 2 on surface (≥ 3) | 3.05 / 5.70 ✓ | 6.71 / 6.51 ✓ |
 
-Rule: in light mode, orange at normal text size always uses `--primary-strong`; the exact poster orange `#C9521A` is for the hero frame, display headings ≥ 24 px bold, and illustrations.
+Rule: in light mode, orange at normal text size or on a button always uses `--primary-strong`; the brand orange `#F26B1D` is for the logo tile, chart dots and large display accents.
 
 ### 2.3 Mapping onto shadcn tokens
 
@@ -51,28 +61,32 @@ Rule: in light mode, orange at normal text size always uses `--primary-strong`; 
 |---|---|---|
 | `--background` / `--foreground` | bg / text | bg / text |
 | `--card`, `--popover` (+ `-foreground`) | surface / text | surface / text |
-| `--primary` / `--primary-foreground` | `#B94B18` / `#FFF9F1` | `#F07A35` / `#1C110D` |
-| `--secondary` / `--secondary-foreground` | `#5A3524` / `#FFF9F1` | `#8A5239` / `#F3EBE0` |
-| `--accent` / `--accent-foreground` (hover fills) | steel blue at 12% over surface / text | steel blue at 16% over surface / text |
-| `--muted` / `--muted-foreground` | `#EFE5D8` / `#7A6A5E` | `#33221B` / `#B8A99A` |
-| `--border`, `--input` | `#E3D5C4` | `#3D2A21` |
-| `--ring` | `#5B6F8C` (steel blue focus ring) | `#8FA3BF` |
-| `--destructive` | `#B3261E` (Q16 decided: destructive actions only — Delete, Disconnect, Remove key — so they never look like the orange "Send") | `#F2B8B5` |
-| `--chart-1…5` | `#C9521A`, `#5A3524`, `#5B6F8C`, `#7A6A5E`, `#E3A27A` | `#F07A35`, `#B36B4A`, `#8FA3BF`, `#B8A99A`, `#F5B98F` |
-| `--sidebar` / `--sidebar-primary` / `--sidebar-accent` | `#FFF9F1` / `#B94B18` / steel-blue 12% | `#2A1A14` / `#F07A35` / steel-blue 16% |
+| `--primary` / `--primary-foreground` | `#C2410C` / `#FFFFFF` | `#FB7A3C` / `#1A0B03` |
+| `--secondary` / `--secondary-foreground` | `#F1F1EF` / text | `#202024` / text |
+| `--accent` (hover fills) | text at 6% over surface | text at 10% over surface |
+| `--muted` / `--muted-foreground` | `#F1F1EF` / `#6B6B72` | `#202024` / `#A1A1AA` |
+| `--border` / `--input` | `#E8E8E6` / `#88888F` | `#2A2A2E` / `#6B6B74` |
+| `--ring` | violet `#6D28D9` | `#A78BFA` |
+| `--destructive` / `--destructive-foreground` | `#C81E1E` / `#FFFFFF` | `#F87171` / `#1F0606` |
+| `--highlight`, `--success` (Tailwind `text-highlight`, `text-success`, `border-highlight`) | `#6D28D9`, `#15803D` | `#A78BFA`, `#4ADE80` |
+| `--chip-primary`, `--chip-highlight` (KPI icon chips: `bg-chip-primary text-primary-strong`, `bg-chip-highlight text-highlight`) | orange / violet at 12% over surface | same, over the dark surface |
+| `--primary-strong` / `--brand` / `--secondary-text` | `#C2410C` / `#F26B1D` / `#52525B` | `#FB8A4A` / `#FB7A3C` / `#D4D4D8` |
+| `--scrim` | `rgb(24 24 27 / 0.4)` | `rgb(0 0 0 / 0.6)` |
+| `--chart-1…5` | see 2.1 | see 2.1 |
+| `--sidebar` / `--sidebar-accent` | `#F6F6F5` / `#EEEEEC` | `#131316` / `#26262A` |
 
-Signature touch: a 1.5 px `--primary` outline frame around the landing hero and the dashboard greeting card, echoing the poster rectangle.
+Radius `0.75rem` (cards `rounded-xl`), thin borders, a very soft shadow on cards; no outline frame (the v1 orange frame is gone).
 
 ### 2.4 Priority badges
 
 | Level | Treatment |
 |---|---|
-| Urgent | Solid `--primary` pill, label text, `WarningCircle` icon, row text 600 |
-| Important | Outlined `--secondary` pill, `Star` icon, 600 |
-| Normal | No pill in rows (shown in detail), 500 |
-| Low | Muted text, 400 |
+| Urgent | Solid primary pill, `WarningCircle` icon, label "Urgent" |
+| Important | Violet outlined pill (`border-highlight text-highlight`), `Star` icon, label "Important" |
+| Normal | Muted text "Normal" |
+| Low | Muted text "Low" |
 
-Colour is never the only signal: every level has text and an icon.
+Colour is never the only signal: every level has its word, and the two pills have icons.
 
 ## 3. Typography: Manrope
 
@@ -124,12 +138,12 @@ App icons: Home `HomeSimple` (verify), Inbox `Mail`, Compose `EditPencil`, Calen
 ## 5. Layout
 
 ### Signed-in app (`/app/*`)
-- **Dashboard (`/app`, first nav item "Home", landing route after sign-in; layout per reference B, §5.1):** greeting card framed by a thin orange outline: `Good morning, Priya` (700) + date/time in the user's zone + today's quote (300, italic, attributed). Below, three columns (stacked on mobile): **Missed since you were away** (count + list), **Incoming mail** (latest unread with priority pill), **Upcoming meetings** (next 24 h, "Join" button when a Meet link exists and the meeting starts within 10 min). A small stats row (unread, meetings today, AI actions this week). A muted "Last updated {n} sec ago" line under the greeting (freshness from the latest sync/realtime timestamp). Greeting period from `user_settings.timezone`: morning 05:00–11:59, afternoon 12:00–16:59, evening 17:00–21:59, night 22:00–04:59. All values from `dashboard.summary`; skeletons while loading; friendly empty states ("No meetings today. Enjoy the focus time."); until Gmail/Calendar are connected, empty states point to Connect.
+- **Dashboard (`/app`, first nav item "Home", landing route after sign-in; layout per reference B, §5.1; built 2026-12-08):** heading `Good morning, Priya` (H1; night period: `Working late, Priya?`), a muted line "Last updated {n} ago · {weekday, date at time}" in the user's zone, and today's quote (italic, attributed). **KPI row** (4 cards, 2×2 on tablets, stacked on phones): Unread mail ("{n} urgent"), Meetings today, Missed while away ("Since {time}"), AI actions this week (change vs last week). Each card: tinted icon chip, title, corner arrow link, big number (or "—" read as "Not available", with "Connect Gmail to see it"), a footer line and a dot sparkline (faded dots when there is no data). **Your activity** card (2/3 width on wide screens): actions in the last 7 days + change vs the 7 before, pill "Assistant did {n}%", Week / Month toggle, legend (You = orange, Assistant = violet), dot-matrix chart (one column per day, each dot = 1 or more actions, "Today" divider, later days faded), a visually hidden table of the same numbers, and an empty message when there's nothing yet. **Upcoming meetings** beside it (next 24 h; "Join" from 10 min before start). **Incoming mail** table (sortable From / Subject / Priority / Received with `aria-sort`, avatar initials, subject links to the thread) and **Missed since you were away** beside it. Greeting period from `user_settings.timezone`: morning 05:00–11:59, afternoon 12:00–16:59, evening 17:00–21:59, night 22:00–04:59. All values from `dashboard.summary`; skeleton while loading; until Gmail/Calendar are connected, empty states point to Connect.
 - **Overview palette (`⌘J` / `Ctrl J`, also a "Quick overview" button on the dashboard):** `command` dialog with groups Missed / Incoming mail / Upcoming meetings, fuzzy search over subject, sender, title, attendee; Enter opens the thread or event.
 - **Your AI key (`/app/settings/ai-key`, matches reference A, §5.1):** page title "Your AI key" (700) + one-paragraph explanation; segmented tabs **OpenAI · Google Gemini · Anthropic (Claude)** (active tab = primary-tinted fill); label "API key" + input "Paste your key" + ghost button **Check key**; provider help line ("From console.anthropic.com, API keys. Starts with sk-ant-."); note "Your key is stored encrypted. You pay your provider for what you use."; **Save** (disabled until the key has passed Check); footer recommendation to remove the key when done and disable it at the provider. Saved state shows `•••• last4`, added date, **Remove key**. Pro-only providers show a lock and "Available on Pro" with an Upgrade link. All provider names, help text and prefixes come from `ai.providers` (API), not hard-coded in the component. Explanation copy, adapted from the reference per Q15: "OneDesk comes with a few AI models for suggestions and the chat. To use other models, add your own OpenAI, Gemini or Claude key: OneDesk uses it instead, with no daily chat limit." Footer: "We recommend removing your key here once you are done, and disabling it with your provider too. That is the best practice for any API key: make a new one when you next need it." Error copy: "That key didn't work. Check you copied all of it." The input is cleared after save.
 - **Billing (`/app/settings/billing`):** plan card (Free/Pro, price and limits from `billing.plans`), usage bars for today/this period, Upgrade (opens Razorpay Checkout), payment history table, Cancel Pro.
-- shadcn `sidebar` (collapsible to icons; `sheet` on mobile). Nav order by importance: **Home**, Inbox, Calendar, Assistant, Search, History, Connect apps, Requests, Settings. Sidebar structure per reference B (§5.1). Unread/urgent counts as text badges.
-- Top bar: global search field (opens `/app/search` with friendly filters), Compose button (primary, always visible), theme toggle, account menu.
+- shadcn `sidebar` (collapsible to icons with a rail and `Ctrl/⌘ B`; `sheet` on mobile), built per reference B: brand tile + "OneDesk" + collapse button; Google account card ("Not connected" until Phase 3, opens Connect apps); nav Home, Inbox, Calendar, Assistant, History, Feature requests (current page has `aria-current`); "Connected apps" group with a + that opens Connect apps; user card at the bottom (initials avatar, name, "Free plan" / "Pro plan", menu with theme, Settings, Log out), then Settings and Log out links. A "Skip to content" link comes first. Planned nav order by importance: **Home**, Inbox, Calendar, Assistant, Search, History, Connect apps, Requests, Settings. Sidebar structure per reference B (§5.1). Unread/urgent counts as text badges.
+- Top bar (sticky, built): menu button on phones, Search (opens `/app/search`), **Write** (primary, opens compose). Theme toggle and account menu live in the sidebar user card.
 - **Inbox:** two panes ≥ 1024 px (list 400 px + reading pane); single pane with back button on mobile. Priority tabs above the list: All · Urgent · Important · Normal · Low. Rows: sender (600 when unread), subject, snippet, time, priority pill, attachment icon. Hover reveals Archive / Mark read / Snooze-free quick actions (big hit areas 40 px).
 - **Thread:** messages stacked, latest expanded; sticky action bar (Reply, Reply all, Forward, Archive, Label, Trash).
 - **Compose:** `drawer` on mobile, docked panel on desktop; fields To, Cc (hidden behind "Add Cc"), Subject, Body; "Preview & send" → preview → Send → undo toast.
@@ -138,7 +152,7 @@ App icons: Home `HomeSimple` (verify), Inbox `Mail`, Compose `EditPencil`, Calen
 - **Integrations:** grid of app cards with status chip; clicking opens a stepper (`Step 1 of 3`) in a `sheet`.
 - **History:** activity chart at top (EvilCharts bar/area), filters (type multi-select, date range), list with expandable detail and Undo.
 - **Requests:** form at top (title, details, type), list below sorted by votes with status chips.
-- **Settings:** sections: Appearance, Calendar, Email (undo-send), Assistant & keys, Shortcuts, Account (sessions, sign out, delete).
+- **Settings:** sections: Appearance, Calendar, Email (undo-send), Assistant & keys, Shortcuts, Account (sessions, sign out, delete). Built so far (T1.22): "Where you're signed in" under the account details: one row per device (laptop/phone icon, "Chrome on Windows", "This device" chip, place · last active), Sign out per row and "Sign out all other devices" (shown with 2+ others), each behind a confirm dialog (can't be undone, so no Undo toast); this device signs out through Clerk.
 
 ### Public pages
 - Navbar: logo, How it works, Sign in, **Get started** (primary), theme toggle. Sticky, blurred background.
@@ -149,10 +163,10 @@ App icons: Home `HomeSimple` (verify), Inbox `Mail`, Compose `EditPencil`, Calen
 
 **A. "Your AI key"** (`api_key_tab.png`) → `/app/settings/ai-key`. Dark theme; warm espresso-to-black gradient with a faint honeycomb pattern top-right (decorative, `aria-hidden`, honours reduced motion and contrast). Title "Your AI key" (700, H1); one muted paragraph; a **segmented tab bar** in a rounded bordered container (OpenAI · Google Gemini · Anthropic (Claude)): active tab = dark burnt-orange (primary-tinted) fill with light text, inactive = muted text; label "API key" (500); wide rounded input "Paste your key" with a ghost **Check key** button to its right; provider help line under the input (from `ai.providers`, e.g. "From console.anthropic.com, API keys. Starts with sk-ant-."); spacer; "Your key is stored encrypted. You pay your provider for what you use."; **Save** (disabled, grey, until Check passes); small muted footer recommendation. Saved state: `•••• last4`, date added, **Remove key** (destructive red, confirm, Undo-safe). Pro-only providers for free users: lock icon + "Available on Pro" + Upgrade link.
 
-**B. Dashboard layout** (`dashboard_image_ref.jpg`; a third-party mock-up used only as a **layout and style** reference — never copy its brand, name, logo or data). Light theme with white cards on a soft background, generous whitespace, soft rounded corners, subtle borders. Applied with the OneDesk palette in both themes.
+**B. Dashboard layout** (`dashboard_image_ref.jpg`; a third-party mock-up used only as a **layout and style** reference — never copy its brand, name, logo or data). Light theme with white cards on a soft grey background, generous whitespace, soft rounded corners, subtle borders, one orange accent. Its colours became palette v2 (§2, D67) and the dashboard follows it closely (D68).
 - **Sidebar (left):** logo + "OneDesk" top-left with a collapse button; a selector card with a chevron (OneDesk: connected Google account switcher); nav items with icons, some with count badges and expand chevrons; grouped sections with small muted headings and a "+" button (OneDesk: a "Connected apps" group listing connected integrations, "+" opens `/app/integrations`); a **user card pinned to the bottom** (avatar, name, plan badge such as "Pro plan", chevron menu); then **Settings** and **Log out** links.
-- **Main area:** large heading with the time-of-day greeting ("Good morning, {firstName}", §5) and a muted "Last updated 30 sec ago" subline. A **row of KPI cards**: small tinted icon chip + title, large number (700–800), change indicator (arrow icon + sign + text, e.g. "▲ +4.02% vs last week" — never colour alone; palette tones, not green/red), a compact **dot-matrix bar sparkline** on the right, a small corner arrow link to the related page. OneDesk KPIs: Unread / Urgent, Meetings today, Missed since away, AI actions this week.
-- A **large chart card**: headline number + change, a pill badge, a segmented range control (Day / Week / Month), a dot legend, and a **dot-matrix chart** with a vertical "now" divider, faded dots for the projected part and a small annotation pill. OneDesk: mail volume by priority over time, EvilCharts with chart tokens + patterns.
+- **Main area:** large heading with the time-of-day greeting ("Good morning, {firstName}", §5) and a muted "Last updated 30 sec ago" subline. A **row of KPI cards**: small tinted icon chip + title, large number (700–800), change indicator (arrow icon + sign + text, e.g. "▲ +4.02% vs last week" — never colour alone: green up / red down, always with the arrow and the sign), a compact **dot-matrix bar sparkline** on the right, a small corner arrow link to the related page. OneDesk KPIs: Unread / Urgent, Meetings today, Missed since away, AI actions this week.
+- A **large chart card**: headline number + change, a pill badge, a segmented range control (Day / Week / Month), a dot legend, and a **dot-matrix chart** with a vertical "now" divider, faded dots for the projected part and a small annotation pill. OneDesk (built): **Your activity**, actions per day by you and by the assistant from `history_log`, drawn as our own dot-matrix component (`components/charts/dot-matrix-chart.tsx`), Week / Month toggle.
 - A **table card** ("Recent …") with sortable headers (sort icon) and avatar + name cells. OneDesk: Incoming mail / Upcoming meetings.
 
 **Home (landing) page:** no reference image; built from §5 "Public pages" and this design system. Ask for a reference if one exists.
@@ -179,7 +193,8 @@ App icons: Home `HomeSimple` (verify), Inbox `Mail`, Compose `EditPencil`, Calen
 
 ## 8. Charts (EvilCharts on Recharts 3)
 
-- Series colours come only from `--chart-1…5` (orange, brown, steel blue, muted, light orange) so charts match both themes.
+- Series colours come only from `--chart-1…5` (orange, violet, green, yellow, empty grey) so charts match both themes.
+- Dot-matrix charts (dashboard): `components/charts/dot-sparkline.tsx` (KPI cards, decorative, `aria-hidden`) and `dot-matrix-chart.tsx` (HTML dots so they stay round at any width; text alternative = hidden table + caption "Each dot is …").
 
 - Installed from the EvilCharts shadcn registry (`recharts-*` items only, not ECharts) into `components/evilcharts/`.
 - Series also stay distinguishable without colour via: **line style** (solid / dashed / dotted), **area pattern** (solid, hatched, dotted, lines variants EvilCharts provides), **direct labels** at line ends, and legend shapes.

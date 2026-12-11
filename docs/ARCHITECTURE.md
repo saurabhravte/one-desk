@@ -119,6 +119,7 @@ How conflicts are avoided:
 - Inside the SPA we only use TanStack `<Link>` (with `preload="intent"`). Links out to public pages use plain `<a href>` (full navigation), so the two routers never fight over history.
 - No public Next route lives under `/app`, and no TanStack route lives outside it.
 - **Gotcha:** `@tanstack/router-plugin` supports Vite/Webpack/Rspack/esbuild but not Turbopack, which Next 16 uses. We generate the route tree with `@tanstack/router-cli` (`tsr watch` in `dev`, `tsr generate` in `build`). Recorded in MEMORY.md.
+- **As built (T1.28):** `app/(app)/app/[[...slug]]/app-entry.tsx` loads `router/app-root.tsx` with `ssr: false`; `router/context.ts` holds `RouterContext` (`queryClient`, `trpc`, `auth.isSignedIn`) and `signInHref`; `router/index.tsx` exports `createAppRouter(context, history?)` (`basepath: '/app'`, `trailingSlash: 'never'`, `defaultPreload: 'intent'`, `defaultPreloadStaleTime: 0`, pending/not-found/error components in `components/app/route-states.tsx`). Config: `apps/web/tsr.config.json`. Scripts: `dev` = `tsr generate` then `tsr watch` + `next dev` (via `concurrently`), `build`/`check-types` run `tsr generate` first; `pnpm --filter web routes` regenerates by hand. `routeTree.gen.ts` is committed and excluded from Prettier. Pages that later phases build render `components/app/coming-soon.tsx` naming their phase.
 
 Signed-in routes: `/app` (dashboard, index; landing route after sign-in), `/app/inbox`, `/app/inbox/$threadId`, `/app/compose`, `/app/calendar`, `/app/integrations`, `/app/ai`, `/app/history`, `/app/requests`, `/app/search`, `/app/settings`, `/app/settings/ai-key`, `/app/settings/billing`. Every `/app/*` URL is deep-linkable.
 
@@ -217,7 +218,7 @@ Two cache layers:
 
 Why both: you required `emails`/`calendar_events` with `user_id` FKs, composite indexes, priority and embeddings joins, and RLS. Corsair's generic JSONB table cannot provide those. Corsair remains the single sync source; our tables are a projection.
 
-Client side (React Query in `providers/global.tsx`, replacing `staleTime: Infinity`):
+Client side (React Query: `apps/web/lib/query-client.ts` — `createQueryClient()` with the defaults below, `QUERY_TIMES` for the per-query rows, `shouldRetry` never retrying 4xx; mutations never retry):
 
 | Query | staleTime | gcTime | Notes |
 |---|---|---|---|
@@ -491,6 +492,8 @@ sequenceDiagram
 - `dashboard.overview({ q })` powers the `⌘J` palette: same three groups, filtered server-side with FTS; results ≤ 30.
 - `last_seen_at` is updated when the tab is hidden/closed (`visibilitychange` + `sendBeacon`-style tRPC call) and at most once a minute while active, so "missed" means "while you were away".
 - Greeting strings are UI copy (translatable), not data; the quote and every number are data from the API.
+- **As built (T1.28b):** `packages/services/dashboard` (`DashboardService.summary(userId, now)`; quote index = FNV-1a(`userId:localDate`) mod active count; AI actions = `history_log` rows with `source = 'ai'` in the last 7 days; `mailPart()` / `calendarPart()` return "not connected" until Phases 3–4 fill them) → `dashboard.summary` (GET `/api/dashboard/summary`). Web: `components/dashboard/*`, `hooks/api/dashboard.ts` (refetch every 5 min), `hooks/use-presence.ts` (touch on hidden/pagehide + every 60 s while visible), `hooks/use-time-zone-sync.ts` (`user.syncTimeZone` once per page load; refetch all if it changed). Types come from `RouterOutputs` (`lib/dashboard-types.ts`); the web app never imports `@repo/services`.
+- **Activity (2026-12-08):** `summary.activity = { weekStartsOn, days: [{ date, you, assistant }] }`. Counts of `history_log` rows per **local** day (`to_char(created_at AT TIME ZONE <user zone>, 'YYYY-MM-DD')`) by source (`user` → you, `ai` → assistant; `system` ignored), grouped by position. Range from `activityRange(today, weekStartsOn)`: the earliest of week start, month start and today − 13 to the later of week end and month end (covers this week, this month and the two 7-day windows for "vs last week"); every date is present, zero-filled. `weekStartsOn` comes from `user_settings` (default Monday). Web: `lib/activity.ts` (`daysForView`, `lastTwoWeeks`, `changeLabel`) picks the view; the server does no view logic.
 
 ## 14b. Billing flow (Razorpay Subscriptions)
 
@@ -551,7 +554,7 @@ sequenceDiagram
 - API: **Node 26 LTS** ("Lithium"; 26.14.0 is the current LTS release on 2026-12-07; pnpm 12.26.0), built with tsup as one bundle (`noExternal: [/^@repo\//, /.*/]`: workspace packages and their dependencies, because pnpm's isolated layout can't resolve them from `dist`; native optional modules stay external), `NODE_ENV` ∈ development|test|production. Graceful shutdown: stop accepting, drain HTTP, stop pg-boss, `pool.end()`.
 - Web: Next.js build (any Node host or Vercel). `NEXT_PUBLIC_*` only for publishable values.
 - Migrations: `pnpm db:migrate` in release step; `pnpm db:check` in CI.
-- CI: typecheck, lint, test (with a Postgres service container), `db:check`, build.
+- CI (`.github/workflows/ci.yml`, every push to `main` and every pull request): RULES/CLAUDE mirror check, `format:check`, typecheck, lint, `db:check`, test (with a `pgvector/pgvector:pg17` service container), build (placeholder Clerk values, a canary secret key), then a scan of `apps/web/.next/static` for secret values (D73). Nothing deploys from CI.
 - Production must set Corsair Hub **production** keys (`ck_prod_…`) and the production delivery URL in the Hub dashboard.
 - Google OAuth verification (restricted Gmail scopes) needed before public launch.
 
