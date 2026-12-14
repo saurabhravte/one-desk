@@ -4,6 +4,7 @@ import { Link } from "@tanstack/react-router";
 import { EditPencil, Search } from "iconoir-react";
 import { Button } from "~/components/ui/button";
 import { SidebarInset, SidebarProvider, SidebarTrigger } from "~/components/ui/sidebar";
+import { ReconnectBanner } from "~/components/integrations/reconnect-banner";
 import { AppSidebar } from "./app-sidebar";
 
 /**
@@ -20,7 +21,7 @@ export function AppLayout({ children }: { children: React.ReactNode }) {
         Skip to content
       </a>
       <AppSidebar />
-      <SidebarInset id="main" tabIndex={-1} className="outline-none">
+      <SidebarInset id="main" tabIndex={-1} className="min-w-0 outline-none">
         <header className="bg-background/80 sticky top-0 z-10 flex h-14 items-center gap-2 px-4 backdrop-blur sm:px-6">
           <SidebarTrigger className="md:hidden" />
           <div className="ml-auto flex items-center gap-2">
@@ -38,6 +39,7 @@ export function AppLayout({ children }: { children: React.ReactNode }) {
             </Button>
           </div>
         </header>
+        <ReconnectBanner />
         {children}
       </SidebarInset>
     </SidebarProvider>
