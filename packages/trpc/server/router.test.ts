@@ -27,6 +27,11 @@ vi.mock("@repo/services/clients/clerk", async (importOriginal) => ({
   }),
 }));
 
+<<<<<<< HEAD
+=======
+import { setCorsairForTests, type CorsairGateway } from "@repo/services/clients/corsair";
+import { createFakeMailbox } from "@repo/services/fake-corsair";
+>>>>>>> feat(services): import, sync and change Gmail mail
 import { createContextFromToken, serverRouter } from "./index";
 import { userService } from "./services";
 import { tRPCContext } from "./trpc";
@@ -222,6 +227,60 @@ describe("signed-in procedures", () => {
     expect(summary.gmail.connected).toBe(false);
   });
 
+<<<<<<< HEAD
+=======
+  it("integrations work end to end, and say so plainly when Corsair isn't set up", async () => {
+    await seedUser("user_me");
+    const caller = createCaller(createContextFromToken(signTestSessionToken({ sub: "user_me" })));
+
+    const off = await caller.integrations.list();
+    expect(off.configured).toBe(false);
+    const unavailable = await errorOf(caller.integrations.createConnectLink({ provider: "gmail" }));
+    expect(unavailable).toMatchObject({
+      code: "SERVICE_UNAVAILABLE",
+      message: "Connecting apps isn't set up on this server yet.",
+    });
+
+    const gateway: CorsairGateway = {
+      gmail: createFakeMailbox().gateway,
+      connectionStatus: vi.fn(async () => ({ gmail: "missing_credentials" as const })),
+      createConnectLink: vi.fn(async () => ({
+        connectUrl: "https://hub.corsair.test/c/1",
+        expiresAt: null,
+      })),
+      disconnect: vi.fn(async () => ({ disconnected: true })),
+      accountEmail: vi.fn(async () => null),
+      deliveryHandler: vi.fn(),
+    };
+    setCorsairForTests(gateway);
+    await expect(
+      caller.integrations.createConnectLink({ provider: "gmail", returnTo: "/app/inbox" }),
+    ).resolves.toEqual({ connectUrl: "https://hub.corsair.test/c/1" });
+    const refused = await errorOf(
+      caller.integrations.createConnectLink({
+        provider: "gmail",
+        returnTo: "https://evil.example",
+      }),
+    );
+    expect(refused).toMatchObject({
+      code: "BAD_REQUEST",
+      message: "That return address isn't allowed.",
+    });
+    // Apps that can't be connected yet are refused by the input schema.
+    expect(
+      (await errorOf(caller.integrations.createConnectLink({ provider: "slack" } as never))).code,
+    ).toBe("BAD_REQUEST");
+    await expect(caller.integrations.finishConnect()).resolves.toMatchObject({
+      returnTo: "http://localhost:3000/app/inbox",
+      provider: "gmail",
+      status: "connecting",
+    });
+    await expect(caller.integrations.disconnect({ provider: "gmail" })).resolves.toEqual({
+      ok: true,
+    });
+  });
+
+>>>>>>> feat(services): import, sync and change Gmail mail
   it("user.syncTimeZone stores the browser zone and rejects nonsense", async () => {
     await seedUser("user_me");
     const caller = createCaller(createContextFromToken(signTestSessionToken({ sub: "user_me" })));
