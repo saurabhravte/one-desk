@@ -1,6 +1,7 @@
-import { TRPCClientError, type Operation, type TRPCLink } from "@repo/trpc/client";
+import type { Operation, TRPCLink } from "@repo/trpc/client";
 import type { ServerRouter } from "@repo/trpc/client";
 import { observable, type Unsubscribable } from "@trpc/server/observable";
+import { isClientError } from "~/lib/query-client";
 
 /** Operation context flag: the headers function must fetch a fresh session token. */
 export const FRESH_TOKEN = "freshToken" as const;
@@ -10,8 +11,7 @@ export type GetToken = (options?: { skipCache?: boolean }) => Promise<string | n
 
 export function isUnauthorized(error: unknown): boolean {
   return (
-    error instanceof TRPCClientError &&
-    (error.data as { code?: string } | undefined)?.code === "UNAUTHORIZED"
+    isClientError(error) && (error.data as { code?: string } | undefined)?.code === "UNAUTHORIZED"
   );
 }
 

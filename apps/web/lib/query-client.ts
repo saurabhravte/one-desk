@@ -1,5 +1,5 @@
 import { QueryClient } from "@tanstack/react-query";
-import { TRPCClientError } from "@repo/trpc/client";
+import type { TRPCClientError } from "@repo/trpc/client";
 
 const SECOND = 1000;
 const MINUTE = 60 * SECOND;
@@ -22,9 +22,18 @@ export const QUERY_TIMES = {
   search: { staleTime: 0, gcTime: 5 * MINUTE },
 } as const;
 
+/**
+ * True for errors from a tRPC client call. Checks the name, not `instanceof`: the
+ * workspace can hold more than one copy of @trpc/client (pnpm peer variants), and an
+ * error from one copy isn't an instance of the other's class (MEMORY, gotchas).
+ */
+export function isClientError(error: unknown): error is TRPCClientError<never> {
+  return error instanceof Error && error.name === "TRPCClientError";
+}
+
 /** HTTP status of a failed tRPC call, if it has one. */
 export function httpStatusOf(error: unknown): number | undefined {
-  if (!(error instanceof TRPCClientError)) return undefined;
+  if (!isClientError(error)) return undefined;
   const status = (error.data as { httpStatus?: unknown } | undefined)?.httpStatus;
   return typeof status === "number" ? status : undefined;
 }
