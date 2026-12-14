@@ -5,3 +5,5 @@ export * from "./models/webhooks";
 export * from "./models/dashboard";
 export * from "./models/corsair";
 export * from "./models/rate-limit";
+export * from "./models/integrations";
+export * from "./models/gmail";

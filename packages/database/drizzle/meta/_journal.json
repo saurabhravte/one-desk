@@ -36,6 +36,34 @@
       "when": 1796660320334,
       "tag": "0004_rate_limit_security",
       "breakpoints": true
+    },
+    {
+      "idx": 5,
+      "version": "7",
+      "when": 1797004339896,
+      "tag": "0005_integrations",
+      "breakpoints": true
+    },
+    {
+      "idx": 6,
+      "version": "7",
+      "when": 1797004340371,
+      "tag": "0006_integrations_security",
+      "breakpoints": true
+    },
+    {
+      "idx": 7,
+      "version": "7",
+      "when": 1797245617218,
+      "tag": "0007_gmail",
+      "breakpoints": true
+    },
+    {
+      "idx": 8,
+      "version": "7",
+      "when": 1797245639105,
+      "tag": "0008_gmail_security",
+      "breakpoints": true
     }
   ]
 }

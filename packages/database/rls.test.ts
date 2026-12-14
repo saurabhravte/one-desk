@@ -52,6 +52,19 @@ beforeEach(async () => {
       "INSERT INTO history_log (user_id, action, source, summary) VALUES ($1, 'login', 'user', 'Signed in')",
       [id],
     );
+    const { rows: account } = await system.query(
+      "INSERT INTO connected_accounts (user_id, provider, status) VALUES ($1, 'gmail', 'connected') RETURNING id",
+      [id],
+    );
+    const { rows: email } = await system.query(
+      `INSERT INTO emails (user_id, connected_account_id, external_id, thread_id, subject, received_at)
+       VALUES ($1, $2, $3, $3, 'Quarterly numbers', now()) RETURNING id`,
+      [id, account[0].id, `msg_${id.slice(0, 8)}`],
+    );
+    await system.query(
+      "INSERT INTO email_priority (email_id, user_id, level, source) VALUES ($1, $2, 'urgent', 'ai')",
+      [email[0].id, id],
+    );
   }
 });
 
@@ -75,7 +88,14 @@ describe("row-level security", () => {
               WHERE col.table_schema = 'public' AND col.table_name = c.relname
                 AND col.column_name = 'user_id'))
       ORDER BY 1`);
-    expect(rows.map((r) => r.table)).toEqual(["history_log", "user_settings", "users"]);
+    expect(rows.map((r) => r.table)).toEqual([
+      "connected_accounts",
+      "email_priority",
+      "emails",
+      "history_log",
+      "user_settings",
+      "users",
+    ]);
     for (const row of rows) {
       expect(row, row.table).toMatchObject({ rls: true, forced: true });
       expect(row.policies, row.table).toBeGreaterThan(0);
@@ -84,7 +104,13 @@ describe("row-level security", () => {
 
   it("shows app_user only the current user's rows", async () => {
     await asUser(user, userA, async () => {
-      for (const table of ["user_settings", "history_log"]) {
+      for (const table of [
+        "user_settings",
+        "history_log",
+        "connected_accounts",
+        "emails",
+        "email_priority",
+      ]) {
         const { rows } = await user.query(`SELECT user_id FROM ${table}`);
         expect(rows, table).toEqual([{ user_id: userA }]);
       }
@@ -96,7 +122,14 @@ describe("row-level security", () => {
   it("returns nothing when no user is set, including on a reused pooled session", async () => {
     await asUser(user, userA, async () => undefined);
     // The transaction-local setting is now '' on this session, not NULL.
-    for (const table of ["users", "user_settings", "history_log"]) {
+    for (const table of [
+      "users",
+      "user_settings",
+      "history_log",
+      "connected_accounts",
+      "emails",
+      "email_priority",
+    ]) {
       const { rows } = await user.query(`SELECT 1 FROM ${table}`);
       expect(rows, table).toHaveLength(0);
     }
@@ -116,6 +149,57 @@ describe("row-level security", () => {
       user.query("UPDATE users SET last_seen_at = now() WHERE id = $1", [userB]),
     );
     expect(updated.rowCount).toBe(0);
+
+    const otherConnection = await asUser(user, userA, () =>
+      user.query("UPDATE connected_accounts SET status = 'disconnected' WHERE user_id = $1", [
+        userB,
+      ]),
+    );
+    expect(otherConnection.rowCount).toBe(0);
+    await expect(
+      asUser(user, userA, () =>
+        user.query("INSERT INTO connected_accounts (user_id, provider) VALUES ($1, 'slack')", [
+          userB,
+        ]),
+      ),
+    ).rejects.toThrow(/row-level security/);
+  });
+
+  it("never lets one person's mail be read, changed or deleted by another", async () => {
+    const changed = await asUser(user, userA, () =>
+      user.query("UPDATE emails SET is_unread = true WHERE user_id = $1", [userB]),
+    );
+    expect(changed.rowCount).toBe(0);
+    const deleted = await asUser(user, userA, () =>
+      user.query("DELETE FROM emails WHERE user_id = $1", [userB]),
+    );
+    expect(deleted.rowCount).toBe(0);
+    const { rows } = await system.query(
+      "SELECT count(*)::int AS n FROM emails WHERE user_id = $1",
+      [userB],
+    );
+    expect(rows[0].n).toBe(1);
+  });
+
+  it("indexes subject and sender for full-text search", async () => {
+    const { rows } = await system.query(
+      "SELECT count(*)::int AS n FROM emails WHERE user_id = $1 AND search_tsv @@ plainto_tsquery('simple', 'quarterly')",
+      [userA],
+    );
+    expect(rows[0].n).toBe(1);
+  });
+
+  it("allows one connection per person and app, and app_user can't delete it", async () => {
+    await expect(
+      system.query("INSERT INTO connected_accounts (user_id, provider) VALUES ($1, 'gmail')", [
+        userA,
+      ]),
+    ).rejects.toThrow(/connected_accounts_user_provider_key/);
+    await expect(
+      asUser(user, userA, () =>
+        user.query("DELETE FROM connected_accounts WHERE user_id = $1", [userA]),
+      ),
+    ).rejects.toThrow(/permission denied/);
   });
 
   it("does not let app_user change plan, role or email, even on its own row", async () => {
@@ -160,9 +244,15 @@ describe("schema housekeeping", () => {
     }
   });
 
-  it("deletes a user's settings and history with the user (ON DELETE CASCADE)", async () => {
+  it("deletes a user's settings, history and connections with the user (ON DELETE CASCADE)", async () => {
     await system.query("DELETE FROM users WHERE id = $1", [userA]);
-    for (const table of ["user_settings", "history_log"]) {
+    for (const table of [
+      "user_settings",
+      "history_log",
+      "connected_accounts",
+      "emails",
+      "email_priority",
+    ]) {
       const { rows } = await system.query(
         `SELECT count(*)::int AS n FROM ${table} WHERE user_id = $1`,
         [userA],
