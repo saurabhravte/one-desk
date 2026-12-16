@@ -5,6 +5,8 @@
 import AuthService from "@repo/services/auth";
 import DashboardService from "@repo/services/dashboard";
 import HistoryService from "@repo/services/history";
+import GmailService from "@repo/services/gmail";
+import IntegrationsService from "@repo/services/integrations";
 import UserService from "@repo/services/user";
 import WebhooksService from "@repo/services/webhooks";
 
@@ -12,4 +14,6 @@ export const historyService = new HistoryService();
 export const userService = new UserService();
 export const authService = new AuthService(historyService);
 export const dashboardService = new DashboardService();
+export const integrationsService = new IntegrationsService(historyService);
+export const gmailService = new GmailService(historyService, integrationsService);
 export const webhooksService = new WebhooksService(userService, historyService);

@@ -29,6 +29,8 @@ vi.mock("@repo/services/clients/clerk", async (importOriginal) => ({
 
 import { setCorsairForTests, type CorsairGateway } from "@repo/services/clients/corsair";
 import { createFakeMailbox } from "@repo/services/fake-corsair";
+import { connectedAccountsTable } from "@repo/database/schema";
+import { gmailService } from "./services";
 import { createContextFromToken, serverRouter } from "./index";
 import { userService } from "./services";
 import { tRPCContext } from "./trpc";
@@ -274,6 +276,63 @@ describe("signed-in procedures", () => {
     await expect(caller.integrations.disconnect({ provider: "gmail" })).resolves.toEqual({
       ok: true,
     });
+  });
+
+  it("gmail works end to end and never shows one person another's mail", async () => {
+    const me = await seedUser("user_me");
+    const other = await seedUser("user_other");
+    const asMe = createCaller(createContextFromToken(signTestSessionToken({ sub: "user_me" })));
+    const asOther = createCaller(
+      createContextFromToken(signTestSessionToken({ sub: "user_other" })),
+    );
+
+    // Not connected: an empty list that says so, and a plain error for a thread.
+    expect((await asMe.gmail.list({ view: "inbox" })).sync.connected).toBe(false);
+    expect(await errorOf(asMe.gmail.thread({ threadId: "t1" }))).toMatchObject({
+      code: "PRECONDITION_FAILED",
+      message: "Connect Gmail first.",
+    });
+
+    const mailbox = createFakeMailbox({ owner: me.userId });
+    mailbox.add({
+      id: "m1",
+      threadId: "t1",
+      from: "Asha <asha@example.com>",
+      subject: "Contract",
+      text: "Please sign",
+      receivedAt: new Date(),
+      labelIds: ["INBOX", "UNREAD"],
+    });
+    setCorsairForTests({
+      gmail: mailbox.gateway,
+      connectionStatus: vi.fn(async () => ({ gmail: "connected" as const })),
+      createConnectLink: vi.fn(),
+      disconnect: vi.fn(),
+      accountEmail: vi.fn(async () => null),
+      deliveryHandler: vi.fn(),
+    });
+    for (const { userId } of [me, other]) {
+      await systemDb
+        .insert(connectedAccountsTable)
+        .values({ userId, provider: "gmail", status: "connected", backfilledAt: new Date() });
+    }
+    await gmailService.importMail(me.userId);
+
+    const inbox = await asMe.gmail.list({ view: "inbox" });
+    expect(inbox.items.map((c) => [c.threadId, c.subject, c.isUnread])).toEqual([
+      ["t1", "Contract", true],
+    ]);
+    expect((await asMe.gmail.thread({ threadId: "t1" })).messages[0]?.bodyText).toBe("Please sign");
+    await expect(asMe.gmail.archive({ threadIds: ["t1"] })).resolves.toEqual({ count: 1 });
+
+    // The other person sees nothing of it and can't act on it.
+    expect((await asOther.gmail.list({ view: "archive" })).items).toEqual([]);
+    expect((await errorOf(asOther.gmail.thread({ threadId: "t1" }))).code).toBe("NOT_FOUND");
+    await expect(asOther.gmail.unarchive({ threadIds: ["t1"] })).resolves.toEqual({ count: 0 });
+
+    // Inputs are bounded.
+    expect((await errorOf(asMe.gmail.archive({ threadIds: ["../etc"] }))).code).toBe("BAD_REQUEST");
+    expect((await errorOf(asMe.gmail.archive({ threadIds: [] }))).code).toBe("BAD_REQUEST");
   });
 
   it("user.syncTimeZone stores the browser zone and rejects nonsense", async () => {
