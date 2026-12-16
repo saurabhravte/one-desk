@@ -3,10 +3,6 @@
  * Greeting and quote come from the user's own data; mail and meetings come from the
  * Gmail (Phase 3) and Calendar (Phase 4) services once those exist.
  */
-<<<<<<< HEAD
-import { and, asc, count, eq, gte, sql, type Tx } from "@repo/database";
-import { historyLogTable, quotesTable, userSettingsTable, usersTable } from "@repo/database/schema";
-=======
 import { and, asc, count, desc, eq, gt, gte, sql, type SQL, type Tx } from "@repo/database";
 import {
   connectedAccountsTable,
@@ -17,7 +13,6 @@ import {
   userSettingsTable,
   usersTable,
 } from "@repo/database/schema";
->>>>>>> feat(services): import, sync and change Gmail mail
 import { withUserTx } from "../utils/db-context";
 import {
   addDays,
@@ -91,6 +86,7 @@ export default class DashboardService {
           lastSeenAt: usersTable.lastSeenAt,
           timeZone: userSettingsTable.timezone,
           weekStartsOn: userSettingsTable.weekStartsOn,
+          onboarding: userSettingsTable.onboarding,
         })
         .from(usersTable)
         .leftJoin(userSettingsTable, eq(userSettingsTable.userId, usersTable.id))
@@ -103,20 +99,17 @@ export default class DashboardService {
       const lastSeenAt = person.lastSeenAt ?? null;
       const weekStartsOn = person.weekStartsOn ?? 1;
 
+      const connected = await this.connectedApps(tx, userId);
       const [quote, aiActionsThisWeek, activityDays, mail, calendar] = await Promise.all([
         this.quoteFor(tx, userId, localDate),
         this.aiActionsSince(tx, userId, new Date(now.getTime() - WEEK_MS)),
         this.activity(tx, userId, timeZone, activityRange(localDate, weekStartsOn), now),
-<<<<<<< HEAD
-        this.mailPart(),
-        this.calendarPart(),
-=======
         this.mailPart(tx, userId, connected.has("gmail"), lastSeenAt),
         this.calendarPart(connected.has("google_calendar")),
->>>>>>> feat(services): import, sync and change Gmail mail
       ]);
 
       return {
+        onboarding: { checklistDismissed: person.onboarding?.checklistDismissed === true },
         greeting: { period: greetingPeriod(localHour(now, timeZone)), firstName: person.firstName },
         timeZone,
         localDate,
@@ -205,16 +198,20 @@ export default class DashboardService {
     return [...byDate.values()];
   }
 
-  /** Gmail's part. Until Phase 2–3 there is no Gmail connection, so nothing to show. */
-  private async mailPart(): Promise<MailPart> {
-    return { connected: false, missed: [], incoming: [], unread: null, urgent: null };
+  /** Apps whose connection currently works (connected_accounts, T2.3). */
+  private async connectedApps(tx: Tx, userId: string): Promise<Set<string>> {
+    const rows = await tx
+      .select({ provider: connectedAccountsTable.provider })
+      .from(connectedAccountsTable)
+      .where(
+        and(
+          eq(connectedAccountsTable.userId, userId),
+          eq(connectedAccountsTable.status, "connected"),
+        ),
+      );
+    return new Set(rows.map((r) => r.provider));
   }
 
-<<<<<<< HEAD
-  /** Calendar's part. Until Phase 2 and 4 there is no Calendar connection. */
-  private async calendarPart(): Promise<CalendarPart> {
-    return { connected: false, missed: [], upcoming: [], meetingsToday: null };
-=======
   /**
    * Gmail's part, from the emails projection (T3.1). Counts are null until the first
    * import has saved something, so the cards say "Shows up once your mail syncs".
@@ -276,16 +273,16 @@ export default class DashboardService {
     const toMail = (r: (typeof incoming)[number]): DashboardMail[] =>
       r.fromEmail.includes("@")
         ? [
-            {
-              id: r.id,
-              threadId: r.threadId,
-              fromName: r.fromName || null,
-              fromEmail: r.fromEmail,
-              subject: r.subject,
-              receivedAt: r.receivedAt.toISOString(),
-              priority: r.priority ?? "normal",
-            },
-          ]
+          {
+            id: r.id,
+            threadId: r.threadId,
+            fromName: r.fromName || null,
+            fromEmail: r.fromEmail,
+            subject: r.subject,
+            receivedAt: r.receivedAt.toISOString(),
+            priority: r.priority ?? "normal",
+          },
+        ]
         : [];
     return {
       connected,
@@ -300,6 +297,5 @@ export default class DashboardService {
   /** Calendar's part. Meetings arrive with the Calendar module (Phase 4). */
   private async calendarPart(connected: boolean): Promise<CalendarPart> {
     return { connected, missed: [], upcoming: [], meetingsToday: null };
->>>>>>> feat(services): import, sync and change Gmail mail
   }
 }

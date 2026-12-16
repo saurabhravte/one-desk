@@ -27,11 +27,8 @@ vi.mock("@repo/services/clients/clerk", async (importOriginal) => ({
   }),
 }));
 
-<<<<<<< HEAD
-=======
 import { setCorsairForTests, type CorsairGateway } from "@repo/services/clients/corsair";
 import { createFakeMailbox } from "@repo/services/fake-corsair";
->>>>>>> feat(services): import, sync and change Gmail mail
 import { createContextFromToken, serverRouter } from "./index";
 import { userService } from "./services";
 import { tRPCContext } from "./trpc";
@@ -71,6 +68,7 @@ async function seedUser(clerkId: string) {
 beforeEach(async () => {
   await truncateAppTables(adminUrl);
   clerk.deleteClerkUser.mockClear();
+  setCorsairForTests(null); // tests run without Corsair keys unless a test sets a fake
 });
 
 describe("router security guards", () => {
@@ -88,12 +86,12 @@ describe("router security guards", () => {
       kind === null
         ? null
         : signTestSessionToken(
-            kind === "forged"
-              ? { forged: true }
-              : kind === "expired"
-                ? { expiresIn: -60 }
-                : { algNone: true },
-          );
+          kind === "forged"
+            ? { forged: true }
+            : kind === "expired"
+              ? { expiresIn: -60 }
+              : { algNone: true },
+        );
 
     it.each(procedures.filter(([path]) => !PUBLIC_PREFIXES.some((p) => path.startsWith(p))))(
       "%s → UNAUTHORIZED",
@@ -227,8 +225,6 @@ describe("signed-in procedures", () => {
     expect(summary.gmail.connected).toBe(false);
   });
 
-<<<<<<< HEAD
-=======
   it("integrations work end to end, and say so plainly when Corsair isn't set up", async () => {
     await seedUser("user_me");
     const caller = createCaller(createContextFromToken(signTestSessionToken({ sub: "user_me" })));
@@ -280,7 +276,6 @@ describe("signed-in procedures", () => {
     });
   });
 
->>>>>>> feat(services): import, sync and change Gmail mail
   it("user.syncTimeZone stores the browser zone and rejects nonsense", async () => {
     await seedUser("user_me");
     const caller = createCaller(createContextFromToken(signTestSessionToken({ sub: "user_me" })));
