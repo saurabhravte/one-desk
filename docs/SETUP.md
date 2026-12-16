@@ -10,7 +10,7 @@
 | Node.js | **26.14.0 LTS** | nodejs.org installer, or a version manager (Windows: `nvm-windows` / `fnm`; macOS/Linux: `fnm` / `nvm`) |
 | pnpm | **12.26.0** | `npm i -g pnpm@12.26.0` (Node 25+ no longer ships Corepack, so `corepack enable` won't work) |
 | Docker Desktop | any recent | needed for Postgres (from T1.11 it runs `pgvector/pgvector:pg17`) |
-| ngrok | any recent | only for webhook testing (Phase 8) |
+| ngrok | any recent | for Corsair deliveries (Phase 2) and webhook testing |
 
 Check:
 
@@ -118,7 +118,7 @@ If tests say **"wrong password"** or **"nothing is listening"**:
 | Google Cloud | Phase 8 (T8.1) | Pub/Sub topic + push subscription for Gmail realtime; OAuth app if Q22 = `byo` |
 | OpenAI (+ optional Gemini, Anthropic) | Phase 5 | App key for Pro users |
 | Razorpay | Phase 7 (T7.5b) | KYC-verified account with Subscriptions; test keys `rzp_test_…` |
-| ngrok | Phase 8 | Authtoken |
+| ngrok | Phase 2 | Authtoken (`ngrok config add-authtoken …`); tunnels the Hub's deliveries to your API |
 
 ### 7a. Clerk settings OneDesk relies on
 
@@ -135,6 +135,29 @@ In the Clerk dashboard for your application (development instance first, then pr
 9. **Admin for API docs (optional):** to open `/docs` in production, set `role = 'admin'` on your row in `users` (SQL as `app_system` or the superuser). Then open `/docs?access_token=<your session token>`.
 
 In development, Clerk's dev instances send a browser that has never visited the app through Clerk's own domain once (it sets a "dev browser" cookie). That is expected; production goes straight to `/sign-in`.
+
+### 7b. Corsair (Connect apps, Phase 2)
+
+Without these keys OneDesk still runs; the Connect apps page says connecting isn't set up.
+
+1. Create a project at the Corsair Hub. Copy its development key (`ck_dev_…`) into `CORSAIR_API_KEY` and its signing secret into `CORSAIR_SIGNING_SECRET`.
+2. Make a key-encryption key and put it in `CORSAIR_KEK` (it must differ from `ENCRYPTION_KEY`):
+   ```bash
+   openssl rand -base64 32
+   ```
+3. In the Hub project settings, set the **redirect / return URL** to `http://localhost:3000/app/integrations/return` (production: `https://<your web domain>/app/integrations/return`). Every connection comes back through this page. (OneDesk also sends it with each connect request.)
+4. The Hub has to reach your API. Start a tunnel in a second terminal and copy its `https://…` address:
+   ```bash
+   ngrok http 8000
+   ```
+   Put `https://<id>.ngrok-free.app/api/corsair` in `CORSAIR_DELIVERY_URL`. On a free plan the address changes each time ngrok restarts; update `.env` and restart `pnpm dev`. (Corsair's own built-in tunnel is switched off on purpose.)
+5. `CORSAIR_OAUTH_MODE=managed` uses Corsair's Google app, which is right for development. Before launch, decide whether to switch to your own Google app (`byo`), which needs Google's verification for Gmail (TRACKER, "Blocked / to verify").
+6. Restart `pnpm dev`, open **Connect apps** and connect Gmail. You should come back to OneDesk with Gmail showing **Connected** and your address.
+7. Open **Inbox**. OneDesk copies the last 90 days of mail in the background (a job inside the API; it needs `JOBS_ENABLED=true`, the default), so the first visit may say "Bringing in your mail…" for a few minutes. Archive something, then press **Undo**, to check that changes reach Gmail.
+
+Production: use a `ck_prod_…` key, leave `CORSAIR_DELIVERY_URL` empty and register `https://<your API domain>/api/corsair` as the delivery URL in the Hub dashboard.
+
+`pnpm install` says Corsair's install script was skipped. That's intended: it only downloads the tunnel program we don't use (`pnpm-workspace.yaml`, `allowBuilds`).
 
 ## 8. Daily workflow
 

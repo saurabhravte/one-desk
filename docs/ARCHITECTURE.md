@@ -166,13 +166,13 @@ Facts (docs + packages, re-verified against `corsair@0.2.63` on 2026-12-07): `cr
 - **Tenant ID = our `users.id` (uuid as text).** Never Clerk ID, so Clerk ID changes can't orphan data.
 - Corsair uses its own connection (same database, role `app_corsair`, `CORSAIR_DATABASE_URL`), created in `clients/corsair.ts`, the only file that imports `corsair` / `@corsair-dev/*`. In 0.2 `database` accepts a `pg` Pool, a postgres.js `Sql`, a Kysely instance or better-sqlite3 (corsair now depends on kysely + kysely-postgres-js internally); we keep a `pg` Pool.
 - **Security:** the management handler exposes `GET /tenants` etc. **without auth**. We mount only what Hub needs publicly (delivery at the base path) and reject management subpaths at the Express layer; all management actions (`connect.createLink`, `connectionStatus.get`) go through `corsair.manage.*` in-process from `IntegrationsService`, behind `protectedProcedure`.
-- Mount order: `express.json()` **before** the Corsair route (documented gotcha: otherwise connects hang).
+- Mount (built, T2.2): `apps/api/src/corsair.ts` at `/api/corsair`, before the `/api` OpenAPI mount. Only `POST /` (Hub delivery) is served, with the **raw** body (Corsair 0.2.69 checks the Hub's HMAC over the exact bytes, D77); every other path, including Corsair's unauthenticated management routes, is a 404; 503 when the server has no Corsair keys. Pinned to `corsair@0.2.69` (D76).
 - **Corsair 0.2 changes that affect us (verified in the package types):**
   - The top-level `approval` option is renamed `permissions` (old name deprecated). Global options unchanged: `timeout`, `onTimeout`, `mode: 'synchronous' | 'asynchronous'`. Plugin modes are `open | cautious | strict | readonly`; policies `allow | deny | require_approval`.
   - `manage` gained `disconnect({ plugin, tenantId, account? })`, used by `IntegrationsService.disconnect`.
   - `withTenant(id, { connectLinks })`: by default a call to an unconnected app mints a connect link and spends the Hub's hourly link allowance. Background jobs pass `{ connectLinks: false }` and get a plain `AuthMissingError`.
   - `multiAccount` (default off: one account per tenant and plugin) matches our `UNIQUE (user_id, provider)`; keep it off.
-  - `createConnectLink` input is `{ plugin, tenantId, oauthMode?: 'byo' | 'managed', providerName? }`. There is **no per-link return URL**: the Hub sends people back to one project-wide `hub.redirectURL`. **[DECIDED Q18]**: it points at our API route `GET /integrations/return`, which redirects to the `returnTo` saved on the user's pending `connected_accounts` row (validated against the allowlist in §17).
+  - `createConnectLink` input is `{ plugin, tenantId, oauthMode?: 'byo' | 'managed', providerName? }`. There is **no per-link return URL**: the Hub sends people back to one project-wide `hub.redirectURL`. **[DONE D75, replaces Q18's API route]**: it points at the web page `/app/integrations/return`; the page calls `integrations.finishConnect` (signed in), which settles the status and returns the `returnTo` saved on the pending `connected_accounts` row (validated against the allowlist in §17) once. An API route couldn't work: a browser redirect carries no token and the Hub adds no tenant.
   - `oauthMode`: `byo` uses our Google OAuth app (Google verification needed for restricted Gmail scopes), `managed` uses Corsair's. **[DECIDED Q22]**: `managed` in development; the production choice is made before launch (TRACKER, Blocked / to verify).
   - `encryptDataAtRest` (default off) encrypts cached entity documents and event payloads with the account data key; Corsair's own JSON filters and full-text index then can't see plaintext. We read from our projection, so it is **on** **[DECIDED Q20]**.
   - `hub.tunnel`: a `ck_dev_` key opens its own dev tunnel (frpc) automatically; we set `tunnel: false` **[DECIDED Q21]**, see §7.
@@ -195,11 +195,12 @@ sequenceDiagram
   HUB->>G: OAuth consent
   G-->>HUB: code
   HUB->>CS: signed POST delivery -> /api/corsair (tokens stored encrypted in OUR DB)
-  HUB-->>API: redirect to hub.redirectURL = GET /integrations/return (project-wide) [DECIDED Q18]
-  API-->>SPA: 302 to the stored returnTo (/app/integrations?connected=gmail, later a mobile deep link)
-  SPA->>API: integrations.status (refetch)
+  HUB-->>SPA: redirect to hub.redirectURL = /app/integrations/return (project-wide) [D75]
+  SPA->>API: integrations.finishConnect (bearer token)
   API->>CS: manage.connectionStatus.get({tenantId})
-  API->>API: status='connected'; enqueue backfill + webhook subscribe
+  API->>API: status='connected' + history; hand back the stored returnTo once
+  SPA->>SPA: go to returnTo (a page in the app; later a mobile deep link)
+  Note over API: backfill + webhook subscribe arrive with Phase 3/4 (D79)
 ```
 
 Plugin registration (single place, `clients/corsair.ts`): `gmail`, `googlecalendar`, `googlemeet`, `googledrive`, `googlesheets`, `googledocs`, `slack`, `github`, `jira`. All nine exist on npm and accept `corsair@0.2.63` as a peer (verified 2026-12-07): gmail 0.1.14, googlecalendar 0.1.11, googlemeet 0.1.3, googledrive 0.1.10, googlesheets 0.1.11, googledocs 0.1.7 (needs corsair ≥ 0.2.13), slack 0.1.14, github 0.1.24, jira 0.1.9. Docs and Meet are still missing from the public catalog page; their endpoints are exercised in Phase 6.
@@ -216,6 +217,8 @@ Two cache layers:
    - Corsair **webhook after-hooks** (`webhookHooks.*.after`) → `GmailService.projectMessage()` / `CalendarService.projectEvent()`,
    - our own **write paths** (send/archive/etc. update the row in the same transaction as the history log).
 
+**As built (Phase 3A, 2026-12-14):** connecting Gmail queues `gmail-import` (§8), which copies the last 90 days / 2,000 messages (metadata pages, bodies fetched per message) and sets `connected_accounts.backfilled_at`. `gmail.sync` runs when the inbox opens and when the window regains focus (at most once a minute per person): it lists `after:<last sync − 1 h> -in:drafts` (up to 300 new) and re-checks the newest 200 INBOX / UNREAD ids, because the Gmail plugin has no history API. Opening a conversation fetches it from Gmail and refreshes the rows; if Gmail can't be reached the saved copy is shown with a notice. Webhook after-hooks arrive with realtime (Phase 8).
+
 Why both: you required `emails`/`calendar_events` with `user_id` FKs, composite indexes, priority and embeddings joins, and RLS. Corsair's generic JSONB table cannot provide those. Corsair remains the single sync source; our tables are a projection.
 
 Client side (React Query: `apps/web/lib/query-client.ts` — `createQueryClient()` with the defaults below, `QUERY_TIMES` for the per-query rows, `shouldRetry` never retrying 4xx; mutations never retry):
@@ -224,6 +227,7 @@ Client side (React Query: `apps/web/lib/query-client.ts` — `createQueryClient(
 |---|---|---|---|
 | `gmail.list` | 30 s | 30 min | `placeholderData: keepPreviousData`; infinite query, cursor pagination |
 | `gmail.thread` | 5 min | 30 min | prefetched on row hover / `j`/`k` focus |
+| `gmail.labels` | 10 min | 1 h | |
 | `calendar.range` | 60 s | 30 min | prefetch adjacent week/month |
 | `integrations.status` | 5 min | 1 h | invalidated after connect |
 | `history.list` / `history.stats` | 30 s | 10 min | |
@@ -277,6 +281,8 @@ Needed for: backfill, priority classification, embeddings, watch renewal, undo-s
 **[DECIDED: pg-boss 12]** Postgres-backed queue in its own `pgboss` schema, started inside `apps/api` with the system DB role; retries, cron schedules (watch renewal daily), singleton keys (one backfill per account).
 
 Jobs are thin wrappers that call service methods with an explicit `userId`.
+
+**As built (Phase 3A, D81):** `apps/api/src/jobs.ts` starts pg-boss 12.41.0 after the server listens (`DATABASE_SYSTEM_URL`, schema `pgboss`, max 4 connections, `JOBS_ENABLED=false` to skip). Queues use the `stately` policy (one queued and one running job per key); work is validated with zod (`{ userId: uuid }`), retried 3 times with backoff, and expires after 30 minutes. Services never import pg-boss: they call `enqueueJob(name, data, { singletonKey })` from `packages/services/utils/jobs.ts`, which the API points at pg-boss (`setJobQueue`) and tests replace with a recording queue. Jobs so far: `gmail-import` (singleton key `gmail-import:<userId>`). Shutdown stops pg-boss before closing the database pool.
 
 ## 9. AI / agent flow
 
@@ -384,6 +390,7 @@ All app tables: `id uuid PK default gen_random_uuid()`, `created_at timestamptz 
 - `rate_limit_hits` (models/rate-limit.ts): UNLOGGED fixed-window counters for the production rate-limit store; app_system only, no RLS.
 - Shared column helpers: `packages/database/columns.ts` (`idColumn`, `timestamps`, `citext`, base64url token default).
 - **Auth path (T1.22–T1.27):** tRPC context = `{ requestId, getAuth() }`; `getAuth` verifies the bearer token once (AuthService) and resolves `users.id` (UserService, 60 s per-process cache). Webhooks: `apps/api/src/webhooks` (HTTP shell, raw body) → `WebhooksService` (verify → `webhook_events` claim → dispatch → processed/skipped/failed; failed rows are re-claimed on the sender's retry). Account deletion: one `app_system` transaction deletes `corsair_permissions`/`corsair_events`/`corsair_entities`/`corsair_accounts` for the tenant, then the user row (the rest cascades); Clerk's user is deleted after commit.
+- **Gmail (Phase 3A, 2026-12-14):** migrations `0007_gmail` (generated) and `0008_gmail_security` (custom: `updated_at` triggers, grants to `app_user` and `app_system`, `FORCE` RLS with owner policies). `emails.body_text` holds plain text only (HTML is converted on import and never stored); `search_tsv` is generated (`simple` config: subject A, sender B, snippet C, first 20,000 characters of the body D). `connected_accounts.backfilled_at` records a finished import. Drafts are never copied.
 - **Tests:** every package with DB tests gets `onedesk_test_<package>`; auth helpers (`signTestSessionToken`, `signTestWebhook`, `installTestAuthEnv`) live in `@repo/services/testing`, config-safe values in `@repo/services/test-env`.
 
 ### 12.1 Enums
@@ -395,9 +402,9 @@ All app tables: `id uuid PK default gen_random_uuid()`, `created_at timestamptz 
 |---|---|---|---|
 | `models/user.ts` | `users` | clerk_id text, email citext, first_name, last_name, image_url, plan, role, webhook_token text, last_seen_at timestamptz | UNIQUE clerk_id, UNIQUE email, UNIQUE webhook_token. **No password columns.** |
 | `models/settings.ts` | `user_settings` | user_id PK/FK, theme, default_calendar_view (default week), week_starts_on smallint, timezone, undo_send_seconds smallint, shortcuts_enabled bool, custom_shortcuts jsonb, onboarding jsonb | CHECK week_starts_on 0–6; CHECK undo_send_seconds 0–30 |
-| `models/integrations.ts` | `connected_accounts` | user_id, provider, status, account_email, corsair_account_id, scopes text[], last_synced_at, last_webhook_at, watch_expires_at, error_message | UNIQUE (user_id, provider); idx (user_id, status) |
-| `models/gmail.ts` | `emails` | user_id, connected_account_id FK, external_id, thread_id, from_name, from_email, to_recipients jsonb, cc jsonb, subject, snippet, body_text, label_ids text[], is_unread, is_starred, is_archived, has_attachments, received_at, search_tsv tsvector GENERATED | UNIQUE (user_id, external_id); idx (user_id, received_at DESC); idx (user_id, thread_id); GIN label_ids; GIN search_tsv; partial idx (user_id, received_at DESC) WHERE is_unread |
-| `models/gmail.ts` | `email_priority` | email_id PK FK→emails CASCADE, user_id, level, reason, source, model, classified_at | idx (user_id, level) |
+| `models/integrations.ts` | `connected_accounts` | user_id, provider, status, account_email, corsair_account_id, scopes text[], return_to, connect_started_at, connected_at, last_synced_at, last_webhook_at, watch_expires_at, error_message | UNIQUE (user_id, provider); idx (user_id, status); CHECK return_to ≤ 2048, error_message ≤ 500; RLS owner policy; app_user SELECT/INSERT/UPDATE (no DELETE) (built T2.3, migrations 0005–0006) |
+| `models/gmail.ts` | `emails` | user_id, connected_account_id FK CASCADE, external_id, thread_id, from_name, from_email, to_recipients jsonb, cc jsonb, subject, snippet, body_text (plain text, nullable), label_ids text[], is_unread, is_starred, is_archived, is_trashed, has_attachments, received_at, search_tsv tsvector GENERATED | UNIQUE (user_id, external_id); idx (user_id, received_at DESC); idx (user_id, thread_id); GIN label_ids; GIN search_tsv; partial idx (user_id, received_at DESC) WHERE is_unread; CHECK subject ≤ 2000; RLS owner policy (built T3.1, migrations 0007–0008) |
+| `models/gmail.ts` | `email_priority` | email_id PK FK→emails CASCADE, user_id, level, reason, source, model, classified_at | idx (user_id, level); CHECK reason ≤ 500; RLS owner policy (built T3.1; filled by the assistant in Phase 5) |
 | `models/calendar.ts` | `calendar_events` | user_id, connected_account_id, external_id, calendar_id, title, description, location, start_at, end_at, all_day, timezone, attendees jsonb, organizer_email, meet_url, status, recurrence jsonb, etag | UNIQUE (user_id, external_id); idx (user_id, start_at); CHECK end_at >= start_at |
 | `models/search.ts` | `embeddings` | user_id, email_id FK NULL, event_id FK NULL, model, content_hash, embedding vector(1536) | CHECK exactly one of email_id/event_id; UNIQUE (user_id, email_id, model), UNIQUE (user_id, event_id, model); HNSW (embedding vector_cosine_ops); idx user_id |
 | `models/ai.ts` | `ai_keys` | user_id, provider, ciphertext bytea, iv bytea, auth_tag bytea, key_version smallint, last4, last_used_at | UNIQUE (user_id, provider) |
@@ -568,6 +575,7 @@ sequenceDiagram
 | `BASE_URL` | api | existing starter var; public API base for OpenAPI |
 | `API_URL` / `NEXT_PUBLIC_API_URL` | web | tRPC endpoint |
 | `PORT` | api | default 8000 (starter default) |
+| `JOBS_ENABLED` | api | `true` (default) runs the background-job worker (pg-boss) inside the API; `false` for a second API instance or a quick test run |
 | `TRUST_PROXY` | api | Express `trust proxy` hop count (0 = direct; 1 behind one load balancer) |
 | `DATABASE_URL` | database, api | runtime role `app_user` |
 | `DATABASE_SYSTEM_URL` | api | `app_system` (webhooks, jobs, account deletion) |
@@ -613,7 +621,7 @@ The web app ships first; a mobile app (likely React Native / Expo) comes later a
 1. **Business logic only in `packages/services`.** Contracts (zod schemas in `packages/services/*/model.ts`, router types from `@repo/trpc/client`) are platform-agnostic: nothing a client imports may use `next/*`, `react-dom`, `window` / `document` / `localStorage` or Node-only APIs. Server-only code stays in services and clients.
 2. **Bearer-token auth only** (Clerk session JWT in `Authorization`), no cookies to the API. Clerk's Expo SDK has the same `getToken()`.
 3. **Two equal API surfaces:** tRPC (web and a future RN client) and REST via trpc-to-openapi at `/api`. Every procedure has `.meta({ openapi })` and a zod `.output()`.
-4. **Configurable connect redirects:** `integrations.createConnectLink` takes a `returnTo` that must match an allowlist (`WEB_URL` origins + optional `MOBILE_DEEP_LINK_SCHEME`). No hard-coded web URL inside services. With Corsair 0.2's project-wide redirect this goes through `GET /integrations/return` (§5, **[DECIDED Q18]**).
+4. **Configurable connect redirects:** `integrations.createConnectLink` takes a `returnTo` that must match an allowlist (`WEB_URL` origins + optional `MOBILE_DEEP_LINK_SCHEME`). No hard-coded web URL inside services. With Corsair 0.2's project-wide redirect this goes through the web page `/app/integrations/return` and `integrations.finishConnect` (§5, D75); a mobile app would get its deep link from the same call.
 5. **Realtime uses a standard protocol:** SSE via tRPC subscriptions (RN uses an EventSource polyfill). Payloads are only `{ userId, type }`.
 6. **Design tokens as data:** palette, type scale and spacing are tables in DESIGN.md and CSS variables, so a mobile theme can mirror them.
 7. **No UI-only rules:** plan gating, follow-up limits, confirmation tokens and usage caps are enforced server-side.

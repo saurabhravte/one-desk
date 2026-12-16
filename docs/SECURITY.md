@@ -12,7 +12,8 @@
 | Sessions | Forged/expired/stolen JWT | Clerk `verifyToken` + `iss`/`azp`/`aud` checks, 60 s Clerk session tokens, HTTPS only |
 | Webhooks | Spoofed events, replay | Svix verification (Clerk), Corsair/Hub signature verification, idempotency table, opaque tenant tokens |
 | Corsair management API | Tenant enumeration | Not exposed publicly; in-process `corsair.manage.*` only |
-| Connect redirect | Open redirect via `returnTo` | Allowlist (`WEB_URL` origins + `MOBILE_DEEP_LINK_SCHEME`), stored server-side on the pending connection, never echoed from a query string |
+| Connect redirect | Open redirect via `returnTo` | Allowlist (`WEB_URL` origin under `/app` + `MOBILE_DEEP_LINK_SCHEME`; backslashes, control characters, credentials and `//` refused), stored server-side on the pending connection, handed back once by `integrations.finishConnect`, never echoed from a query string (built T2.3, tests in `utils/return-to.test.ts`). The Hub's connect URL is only followed when it is https |
+| Corsair management routes | `GET /tenants`, `/connection-status`, `/connect/links`, `/call` have no auth | Only `POST /api/corsair` is mounted; every other path is a 404 (tested); management runs in-process |
 | Corsair Hub workflows | Code execution in our process | `hub.allowWorkflowExecution` stays `false`; no `run_script` |
 | Availability / cost | Abuse of AI and auth routes | Per-user and per-IP rate limits, model allowlist, max tokens |
 
@@ -127,6 +128,8 @@ Sign-in/sign-up brute force is handled by Clerk (lockout); our forms surface Cle
 - Separate DB roles: `app_migrator`, `app_user` (RLS), `app_system` (BYPASSRLS; webhooks/jobs/account deletion only), `app_corsair` (GRANTs on `corsair_*` only).
 - Corsair `multiTenancy: true` (type-level enforcement of `withTenant`).
 - IDs are UUIDs; lookups always `WHERE id = $1 AND user_id = $2`; not-owned → `NOT_FOUND` (never `FORBIDDEN`, to avoid existence leaks).
+- **Email content (Phase 3A):** bodies are stored and shown as **plain text only**. HTML mail is converted to text on import (`gmail/parse.ts` drops `<head>`, `<style>`, `<script>` and every tag), and the UI renders text in a `whitespace-pre-wrap` block, never with `dangerouslySetInnerHTML`, so a message can't run script, load trackers or restyle the page. Remote images and HTML view are not offered. Thread and label ids from the URL are checked against strict patterns before they reach Gmail.
+- **Disconnecting Gmail** deletes OneDesk's copies of that mail in the same transaction (D82); jobs run as `app_system` with an explicit, validated `userId` and Corsair `withTenant(userId)`.
 
 ## 11. Database checklist
 
