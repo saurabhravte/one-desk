@@ -13,7 +13,16 @@ import { createQueryClient } from "~/lib/query-client";
 import { createAppRouter } from "./index";
 import { fakeTrpc } from "./test-api";
 
-export { api, fakeSessions, fakeSummary, resetApi } from "./test-api";
+export {
+  api,
+  fakeConversation,
+  fakeIntegrations,
+  fakeSessions,
+  fakeSummary,
+  mail,
+  resetApi,
+  setMailbox,
+} from "./test-api";
 
 /** Renders the real route tree at `path`, signed in by default. */
 export async function renderApp(path: string, { signedIn = true }: { signedIn?: boolean } = {}) {

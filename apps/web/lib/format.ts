@@ -46,3 +46,34 @@ export function formatAgo(iso: string, now: Date): string {
   const days = Math.round(hours / 24);
   return days === 1 ? "yesterday" : `${days} days ago`;
 }
+
+/**
+ * Time on a mail row: "9:30 am" today, "8 Dec" this year, "8 Dec 2025" before that.
+ * In the browser's zone (synced to the account, D64).
+ */
+export function formatMailTime(iso: string, now: Date, timeZone?: string, locale?: string): string {
+  const date = new Date(iso);
+  const opts = timeZone ? { timeZone } : {};
+  const day = (d: Date) =>
+    new Intl.DateTimeFormat("en-CA", { ...opts, dateStyle: "short" }).format(d);
+  if (day(date) === day(now)) {
+    return new Intl.DateTimeFormat(locale, { ...opts, hour: "numeric", minute: "2-digit" }).format(
+      date,
+    );
+  }
+  const year = (d: Date) =>
+    new Intl.DateTimeFormat("en-CA", { ...opts, year: "numeric" }).format(d);
+  return new Intl.DateTimeFormat(locale, {
+    ...opts,
+    day: "numeric",
+    month: "short",
+    ...(year(date) === year(now) ? {} : { year: "numeric" }),
+  }).format(date);
+}
+
+/** "12 KB", "3.4 MB". */
+export function formatBytes(bytes: number): string {
+  if (bytes < 1024) return `${bytes} B`;
+  if (bytes < 1024 * 1024) return `${Math.round(bytes / 1024)} KB`;
+  return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
+}

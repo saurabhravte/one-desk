@@ -4,10 +4,13 @@
  */
 import { vi } from "vitest";
 import type { DashboardSummary } from "~/lib/dashboard-types";
+import type { Conversation, ConversationPage, MailThread, MailView } from "~/hooks/api/gmail";
+import type { IntegrationsOverview } from "~/hooks/api/integrations";
 import type { RouterContext } from "./context";
 
 export function fakeSummary(overrides: Partial<DashboardSummary> = {}): DashboardSummary {
   return {
+    onboarding: { checklistDismissed: false },
     greeting: { period: "morning", firstName: "Priya" },
     timeZone: "Asia/Kolkata",
     localDate: "2026-12-08",
@@ -28,6 +31,159 @@ export function fakeSummary(overrides: Partial<DashboardSummary> = {}): Dashboar
     activity: { weekStartsOn: 1, days: [] },
     updatedAt: new Date().toISOString(),
     ...overrides,
+  };
+}
+
+type FakeApp = IntegrationsOverview["apps"][number];
+const APP_NAMES: Record<FakeApp["provider"], string> = {
+  gmail: "Gmail",
+  google_calendar: "Google Calendar",
+  google_meet: "Google Meet",
+  google_drive: "Google Drive",
+  google_sheets: "Google Sheets",
+  google_docs: "Google Docs",
+  slack: "Slack",
+  github: "GitHub",
+  jira: "Jira",
+};
+
+/** integrations.list: every app not connected, unless overridden per provider. */
+export function fakeIntegrations(
+  apps: Partial<Record<FakeApp["provider"], Partial<FakeApp>>> = {},
+  configured = true,
+): IntegrationsOverview {
+  return {
+    configured,
+    apps: (Object.keys(APP_NAMES) as FakeApp["provider"][]).map((provider) => ({
+      provider,
+      name: APP_NAMES[provider],
+      available: provider === "gmail" || provider === "google_calendar",
+      status: "not_connected" as const,
+      accountEmail: null,
+      connectedAt: null,
+      errorMessage: null,
+      ...apps[provider],
+    })),
+  };
+}
+
+// ── Gmail ───────────────────────────────────────────────────────────────────
+
+let convSeq = 0;
+/** One conversation in the inbox (unread, from Asha) unless overridden. */
+export function fakeConversation(overrides: Partial<Conversation> = {}): Conversation {
+  convSeq += 1;
+  const n = String(convSeq).padStart(12, "0");
+  return {
+    id: `8f1d6c2e-0000-4000-8000-${n}`,
+    threadId: `thread${convSeq}`,
+    fromName: "Asha Rao",
+    fromEmail: "asha@example.com",
+    subject: `Subject ${convSeq}`,
+    snippet: `Snippet ${convSeq}`,
+    receivedAt: new Date(Date.now() - convSeq * 60_000).toISOString(),
+    isUnread: true,
+    isStarred: false,
+    hasAttachments: false,
+    labelIds: ["INBOX", "UNREAD"],
+    messageCount: 1,
+    priority: null,
+    ...overrides,
+  };
+}
+
+/** Test mailbox: conversations + sync state; the fake gmail.* calls read and change it. */
+export const mail = {
+  conversations: [] as Conversation[],
+  sync: { connected: true, importing: false, lastSyncedAt: null as string | null },
+  threads: new Map<string, MailThread>(),
+};
+
+export function setMailbox(conversations: Conversation[], sync: Partial<typeof mail.sync> = {}) {
+  mail.conversations = conversations;
+  mail.sync = { connected: true, importing: false, lastSyncedAt: null, ...sync };
+  mail.threads.clear();
+}
+
+function inView(view: MailView, c: Conversation): boolean {
+  const has = (l: string) => c.labelIds.includes(l);
+  const inbox = has("INBOX") && !has("TRASH");
+  switch (view) {
+    case "inbox":
+      return inbox;
+    case "unread":
+      return inbox && c.isUnread;
+    case "starred":
+      return c.isStarred && !has("TRASH");
+    case "urgent":
+    case "important":
+      return inbox && c.priority === view;
+    case "sent":
+      return has("SENT");
+    case "archive":
+      return !has("INBOX") && !has("TRASH") && !has("SENT");
+    case "trash":
+      return has("TRASH");
+  }
+}
+
+function threadFor(threadId: string): MailThread {
+  const existing = mail.threads.get(threadId);
+  if (existing) return existing;
+  const c = mail.conversations.find((x) => x.threadId === threadId);
+  if (!c)
+    throw Object.assign(new Error("That conversation isn't in your mail any more."), {
+      data: { httpStatus: 404 },
+    });
+  return {
+    threadId,
+    subject: c.subject,
+    isStarred: c.isStarred,
+    isArchived: !c.labelIds.includes("INBOX"),
+    isTrashed: c.labelIds.includes("TRASH"),
+    isUnread: c.isUnread,
+    labelIds: c.labelIds,
+    priority: c.priority,
+    offline: false,
+    messages: [
+      {
+        id: c.id,
+        externalId: `m-${threadId}`,
+        fromName: c.fromName,
+        fromEmail: c.fromEmail,
+        to: [{ name: "Priya", email: "priya@example.com" }],
+        cc: [],
+        receivedAt: c.receivedAt,
+        bodyText: `Full body of ${c.subject}`,
+        isUnread: c.isUnread,
+        attachments: [],
+      },
+    ],
+  };
+}
+
+function update(threadIds: string[], change: (c: Conversation) => Conversation) {
+  mail.conversations = mail.conversations.map((c) =>
+    threadIds.includes(c.threadId) ? change(c) : c,
+  );
+  for (const id of threadIds) mail.threads.delete(id);
+  return { count: threadIds.length };
+}
+const withLabel = (c: Conversation, label: string, on: boolean) => ({
+  ...c,
+  labelIds: on ? [...new Set([...c.labelIds, label])] : c.labelIds.filter((l) => l !== label),
+});
+
+/** A fake gmail.* mutation: asks api.gmailAction first (tests can make it fail), then changes the mailbox. */
+function change<T extends object = object>(
+  kind: string,
+  apply: (c: Conversation, input: { threadIds: string[] } & T) => Conversation,
+) {
+  return {
+    mutate: async (input: { threadIds: string[] } & T) => {
+      await api.gmailAction(kind, input);
+      return update(input.threadIds, (c) => apply(c, input));
+    },
   };
 }
 
@@ -91,6 +247,41 @@ export const api = {
   revokeSession: vi.fn<(input: { sessionId: string }) => Promise<{ ok: true }>>(async () => ({
     ok: true as const,
   })),
+  integrations: vi.fn(async () => fakeIntegrations()),
+  createConnectLink: vi.fn<
+    (input: { provider: string; returnTo?: string }) => Promise<{ connectUrl: string }>
+  >(async () => ({ connectUrl: "https://hub.corsair.test/connect/abc" })),
+  finishConnect: vi.fn(async () => ({
+    returnTo: "http://localhost:3000/app/integrations",
+    provider: null as "gmail" | "google_calendar" | null,
+    status: null as FakeApp["status"] | null,
+  })),
+  disconnect: vi.fn<(input: { provider: string }) => Promise<{ ok: true }>>(async () => ({
+    ok: true as const,
+  })),
+  dismissChecklist: vi.fn(async () => ({ ok: true as const })),
+  gmailList: vi.fn(
+    async (input: {
+      view?: MailView;
+      limit?: number;
+      cursor?: string;
+    }): Promise<ConversationPage> => {
+      const all = mail.conversations.filter((c) => inView(input.view ?? "inbox", c));
+      const start = input.cursor ? Number(input.cursor) : 0;
+      const limit = input.limit ?? 50;
+      return {
+        items: all.slice(start, start + limit),
+        nextCursor: start + limit < all.length ? String(start + limit) : null,
+        sync: mail.sync,
+      };
+    },
+  ),
+  gmailThread: vi.fn(async (input: { threadId: string }) => threadFor(input.threadId)),
+  gmailLabels: vi.fn(async () => [{ id: "Label_1", name: "Clients", unread: 0 }]),
+  gmailSync: vi.fn(async () => ({ changed: 0, importStarted: false, sync: mail.sync })),
+  gmailAction: vi.fn<(kind: string, input: Record<string, unknown>) => Promise<{ count: number }>>(
+    async () => ({ count: 1 }),
+  ),
   touch: vi.fn(async () => ({ ok: true as const })),
   syncTimeZone: vi.fn(async ({ timeZone }: { timeZone: string }) => ({ timeZone, changed: false })),
 };
@@ -99,20 +290,74 @@ function options(key: string, queryFn: () => Promise<unknown>) {
   return () => ({ queryKey: [key], queryFn });
 }
 
+/** Like the real proxy: key = [path, { input, type }]; pathKey/pathFilter match every input. */
+function procedure<I>(path: string, fn: (input: I) => Promise<unknown>) {
+  const pathKey = () => [path.split(".")];
+  return {
+    pathKey,
+    pathFilter: () => ({ queryKey: pathKey() }),
+    queryOptions: (input: I) => ({
+      queryKey: [path.split("."), { input, type: "query" }],
+      queryFn: () => fn(input),
+    }),
+    infiniteQueryOptions: (input: I, opts: { getNextPageParam: (last: never) => unknown }) => ({
+      queryKey: [path.split("."), { input, type: "infinite" }],
+      queryFn: ({ pageParam }: { pageParam?: string }) =>
+        fn({ ...input, ...(pageParam ? { cursor: pageParam } : {}) } as I),
+      initialPageParam: undefined,
+      getNextPageParam: opts.getNextPageParam,
+    }),
+  };
+}
+
 export const fakeTrpc = {
   auth: {
     me: { queryOptions: options("auth.me", () => api.me()) },
     sessions: { queryOptions: options("auth.sessions", () => api.sessions()) },
   },
   health: { getHealth: { queryOptions: options("health", async () => ({ status: "healthy" })) } },
-  dashboard: { summary: { queryOptions: options("dashboard.summary", () => api.summary()) } },
+  dashboard: {
+    summary: {
+      queryOptions: options("dashboard.summary", () => api.summary()),
+      pathFilter: () => ({ queryKey: ["dashboard.summary"] }),
+    },
+  },
+  gmail: {
+    list: procedure("gmail.list", (input: { view?: MailView }) => api.gmailList(input)),
+    thread: procedure("gmail.thread", (input: { threadId: string }) => api.gmailThread(input)),
+    labels: procedure("gmail.labels", () => api.gmailLabels()),
+  },
+  integrations: { list: { queryOptions: options("integrations.list", () => api.integrations()) } },
 } as unknown as RouterContext["trpc"];
 
 export const fakeClient = {
   auth: {
     revokeSession: { mutate: (input: { sessionId: string }) => api.revokeSession(input) },
   },
+  integrations: {
+    createConnectLink: {
+      mutate: (input: { provider: string; returnTo?: string }) => api.createConnectLink(input),
+    },
+    finishConnect: { mutate: () => api.finishConnect() },
+    disconnect: { mutate: (input: { provider: string }) => api.disconnect(input) },
+  },
+  gmail: {
+    sync: { mutate: () => api.gmailSync() },
+    archive: change("archive", (c) => withLabel(c, "INBOX", false)),
+    unarchive: change("unarchive", (c) => withLabel(c, "INBOX", true)),
+    trash: change("trash", (c) => withLabel(withLabel(c, "INBOX", false), "TRASH", true)),
+    restore: change("restore", (c) => withLabel(withLabel(c, "TRASH", false), "INBOX", true)),
+    markRead: change<{ read: boolean; auto: boolean }>("markRead", (c, i) => ({
+      ...c,
+      isUnread: !i.read,
+    })),
+    star: change<{ starred: boolean }>("star", (c, i) => ({ ...c, isStarred: i.starred })),
+    setLabel: change<{ labelId: string; on: boolean }>("setLabel", (c, i) =>
+      withLabel(c, i.labelId, i.on),
+    ),
+  },
   user: {
+    dismissChecklist: { mutate: () => api.dismissChecklist() },
     touch: { mutate: () => api.touch() },
     syncTimeZone: { mutate: (input: { timeZone: string }) => api.syncTimeZone(input) },
   },
@@ -138,6 +383,31 @@ export function resetApi() {
   api.sessions.mockImplementation(async () => fakeSessions());
   api.revokeSession.mockReset();
   api.revokeSession.mockImplementation(async () => ({ ok: true as const }));
+  api.integrations.mockReset();
+  api.integrations.mockImplementation(async () => fakeIntegrations());
+  api.createConnectLink.mockReset();
+  api.createConnectLink.mockImplementation(async () => ({
+    connectUrl: "https://hub.corsair.test/connect/abc",
+  }));
+  api.finishConnect.mockReset();
+  api.finishConnect.mockImplementation(async () => ({
+    returnTo: "http://localhost:3000/app/integrations",
+    provider: null,
+    status: null,
+  }));
+  api.disconnect.mockReset();
+  api.disconnect.mockImplementation(async () => ({ ok: true as const }));
+  api.dismissChecklist.mockClear();
   api.touch.mockClear();
   api.syncTimeZone.mockClear();
+  for (const fn of [
+    api.gmailList,
+    api.gmailThread,
+    api.gmailLabels,
+    api.gmailSync,
+    api.gmailAction,
+  ]) {
+    fn.mockClear();
+  }
+  setMailbox([]);
 }

@@ -10,7 +10,7 @@ import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { signInHref } from "./context";
 import { Route as RootRoute } from "./routes/__root";
-import { api, renderApp, resetApi } from "./testing";
+import { api, fakeConversation, renderApp, resetApi, setMailbox } from "./testing";
 
 vi.mock("~/trpc/client", async () => (await import("./test-api")).trpcClientMock);
 vi.mock("@clerk/nextjs", async () => (await import("./test-api")).clerkMock);
@@ -27,7 +27,7 @@ describe("deep links under /app", () => {
     ["/app/inbox", "Inbox"],
     ["/app/compose", "Write an email"],
     ["/app/calendar", "Calendar"],
-    ["/app/integrations", "Integrations"],
+    ["/app/integrations", "Connect apps"],
     ["/app/ai", "Assistant"],
     ["/app/history", "History"],
     ["/app/requests", "Feature requests"],
@@ -40,9 +40,12 @@ describe("deep links under /app", () => {
   });
 
   it("passes route params through", async () => {
+    setMailbox([fakeConversation({ threadId: "thread_abc123", subject: "Deep-linked thread" })]);
     await at("/app/inbox/thread_abc123");
-    expect(await screen.findByRole("heading", { name: "Email thread" })).toBeTruthy();
-    expect(screen.getByText("thread_abc123")).toBeTruthy();
+    expect(
+      await screen.findByRole("heading", { level: 1, name: "Deep-linked thread" }),
+    ).toBeTruthy();
+    expect(api.gmailThread).toHaveBeenCalledWith({ threadId: "thread_abc123" });
   });
 
   it("validates search params", async () => {
@@ -79,7 +82,7 @@ describe("loaders and links", () => {
     const link = within(column).getByRole("link", { name: "Connect Gmail" });
     expect(link.getAttribute("href")).toBe("/app/integrations");
     await user.click(link);
-    expect(await screen.findByRole("heading", { name: "Integrations" })).toBeTruthy();
+    expect(await screen.findByRole("heading", { level: 1, name: "Connect apps" })).toBeTruthy();
     expect(router.state.location.pathname).toBe("/integrations");
   });
 });

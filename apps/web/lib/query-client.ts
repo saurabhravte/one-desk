@@ -13,6 +13,8 @@ export const QUERY_TIMES = {
   default: { staleTime: 30 * SECOND, gcTime: 10 * MINUTE },
   mailList: { staleTime: 30 * SECOND, gcTime: 30 * MINUTE },
   mailThread: { staleTime: 5 * MINUTE, gcTime: 30 * MINUTE },
+  /** gmail.labels: changes rarely. */
+  mailLabels: { staleTime: 10 * MINUTE, gcTime: HOUR },
   calendarRange: { staleTime: 60 * SECOND, gcTime: 30 * MINUTE },
   integrations: { staleTime: 5 * MINUTE, gcTime: HOUR },
   history: { staleTime: 30 * SECOND, gcTime: 10 * MINUTE },
