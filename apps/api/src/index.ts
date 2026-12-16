@@ -1,6 +1,10 @@
 import http from "node:http";
 import { logger } from "@repo/logger";
 import { closeDatabase } from "@repo/database";
+import { env as databaseEnv } from "@repo/database/env";
+import { gmailService } from "@repo/trpc/server/services";
+import type { PgBoss } from "pg-boss";
+import { startJobs } from "./jobs";
 import { app as expressApplication } from "./server";
 import { env } from "./env";
 
@@ -22,6 +26,23 @@ function init() {
     logger.info(`http server is running on PORT ${env.PORT}`);
   });
 
+  let boss: PgBoss | undefined;
+  if (env.JOBS_ENABLED) {
+    startJobs({
+      connectionString: databaseEnv.DATABASE_SYSTEM_URL,
+      handlers: { "gmail-import": ({ userId }) => gmailService.importMail(userId) },
+    })
+      .then((started) => {
+        boss = started;
+      })
+      .catch((error: unknown) => {
+        // The API still serves requests; imports wait until the runner starts.
+        logger.error("Job runner failed to start", {
+          error: error instanceof Error ? error.message : "unknown",
+        });
+      });
+  }
+
   let shuttingDown = false;
   const shutdown = (signal: NodeJS.Signals) => {
     if (shuttingDown) return;
@@ -34,10 +55,12 @@ function init() {
     }, SHUTDOWN_GRACE_MS);
     force.unref();
 
-    // Stop accepting, let in-flight requests finish, then close the DB pools.
-    // (pg-boss stops here too once jobs exist.)
+    // Stop accepting, let in-flight requests finish, stop the job runner (running jobs
+    // get a few seconds), then close the DB pools.
     server.close(() => {
-      closeDatabase()
+      (boss ? boss.stop({ graceful: true, timeout: SHUTDOWN_GRACE_MS / 2 }) : Promise.resolve())
+        .catch(() => undefined)
+        .then(() => closeDatabase())
         .then(() => {
           logger.info("Shutdown complete");
           process.exit(0);

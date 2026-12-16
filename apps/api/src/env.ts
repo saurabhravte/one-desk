@@ -16,6 +16,9 @@ const envSchema = z
     SCALAR_DOCS_ENABLED: booleanString.optional(),
     // Express `trust proxy`: hop count behind load balancers (0 = direct).
     TRUST_PROXY: z.coerce.number().int().min(0).max(10).default(0),
+    // Background jobs (pg-boss) in this process. Turn off on extra API instances that
+    // shouldn't run workers. Default on.
+    JOBS_ENABLED: booleanString.default(true),
   })
   .transform((env) => ({
     ...env,
@@ -29,7 +32,7 @@ export function parseApiEnv(source: Record<string, string | undefined>): ApiEnv 
   if (!result.success) {
     throw new Error(
       `Invalid environment variables for @repo/api:\n${z.prettifyError(result.error)}\n` +
-        "See .env.example and docs/SETUP.md.",
+      "See .env.example and docs/SETUP.md.",
     );
   }
   return result.data;
