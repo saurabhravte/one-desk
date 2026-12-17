@@ -1,265 +1,224 @@
-# MEMORY (persistent agent memory)
+# TRACKER
 
-> Read at the start of every task. Update after every meaningful change. Newest entries first within each section.
+Statuses: **Todo** · **In progress** · **Done** · **Blocked**. Every task lists acceptance criteria (AC). Update after every task (RULES §0).
 
-## Current context
-- **Date:** 2026-12-14. **Phase:** 3A done (Gmail read side: T3.1, T3.4, T3.5, T3.7, T3.8; Gmail part of T2.6; T3.2 and T3.9 partly). Live checks wait for your Clerk and Corsair keys (SETUP §7b). T1.32 waits for its first green GitHub run. **Next:** Phase 3B (compose, reply, reply all, forward, drafts, attachments, undo-send).
-- Product: **OneDesk — a single desk for all your work tools.**
-- Git: one branch, `main`; small Conventional Commits; no feature branches (your decision).
-- Starter: rebuilt from the full repo dump into git; binary assets (`favicon.ico`, Geist `.woff`) were not in the dump and must be copied from the original (Geist is replaced by Manrope in T1.6).
-- Reference UI received: **A** "Your AI key" page, **B** dashboard layout (DESIGN §5.1). Home (landing) page: no reference yet.
-- Setup from scratch: `docs/SETUP.md`.
+## Resolved questions (Q1–Q13: Revision 2, 2026-11-01 · Q14–Q17: defaults accepted 2026-12-07)
 
-## Decisions (and why)
-| # | Decision | Why | Status |
-|---|---|---|---|
-| D42 | Roles + extensions via `packages/database/init/*.sql` (docker initdb / `db:init`); migrations as `app_migrator` in three parts (custom helpers, generated baseline, custom security) | Extensions and BYPASSRLS roles need a superuser; custom SQL kept out of generated files | **Done** |
-| D43 | `app_current_user_id()` SQL helper (empty setting → NULL) used by every RLS policy | Pooled sessions keep `''` after a tx-local `set_config` | **Done** |
-| D44 | `app_user` gets column-level `UPDATE (last_seen_at)` on `users` only | A bug can't let a user change plan/role/email | **Done** |
-| D45 | Tenant resolution (verified Clerk id → users.id) runs as `app_system` | Must read `users` before a tenant is known | **Done** (UserService.resolveFromClerk, 60 s per-process cache) |
-| D46 | Each package's tests use their own DB `onedesk_test_<package>`, rebuilt per run (init SQL + migrations) | turbo runs packages in parallel | **Done** |
-| D47 | Rate limits in two layers: Express per-IP (webhooks; IP safety net) + tRPC per-user groups; MemoryStore dev/test, Postgres store prod | Per-user limits need the verified user id, which only tRPC has | **Done** |
-| D48 | `createApp(options)` in apps/api/src/server.ts (env, limits, `docsAccess`) | Testable on an ephemeral port; production docs closed unless an admin check is supplied | **Done** |
-| D49 | tRPC context carries only the raw bearer token; `protectedProcedure` verifies it lazily once per request (`ctx.getAuth()`) | Health never pays for auth; one code path for Express, OpenAPI and (later) SSE connectionParams | **Done** |
-| D50 | Only Clerk **session** tokens are accepted (JOSE `cat` = `cl_B7d4PD111AAA`), `azp` must be the web origin | `verifyToken` also accepts JWT-template tokens signed by the same instance | **Done** |
-| D51 | Production API docs: admin session via `Authorization: Bearer` or `?access_token=`; anything else 404; the OpenAPI document is embedded in the page when guarded | The docs page can't add a header to its own `/openapi.json` fetch; the access log records paths only | **Done** |
-| D53 | Manrope self-hosted with `next/font/local` from `@fontsource-variable/manrope` (files committed), not `next/font/google` | Builds and CI never depend on fonts.googleapis.com; same output (next/font self-hosts either way); Latin Extended covers ₹ | **Done** |
-| D54 | Clerk custom flows on the **signal API** (`useSignIn`/`useSignUp` → `{ signIn, errors, fetchStatus }`, `finalize({ navigate })`, `HandleSSOCallback`) | Current API in @clerk/nextjs 7; the old hooks live under `legacy` | **Done** |
-| D55 | `/app` protection = `proxy.ts` path check (`auth.protect()`) + `(app)` layout server check; no `createRouteMatcher` | Clerk deprecates route matchers in favour of checks near the resource; the API stays the real boundary | **Done** |
-| D56 | Auth routes as optional catch-alls: `/sign-in`, `/sign-in/{reset-password,sso-callback,continue,tasks}`, `/sign-up`; unknown sub-paths 404 | ARCHITECTURE §3; one entry per Clerk flow step | **Done** |
-| D57 | `redirect_url` is untrusted: only same-origin, non-auth paths (`lib/auth/redirect.ts`), default `/app` | No open redirects after sign-in | **Done** |
-| D58 | Palette as data (`lib/theme/tokens.ts`) + raw `--od-*` CSS tokens mapped to shadcn vars on `:root, .dark`; a test resolves globals.css and checks 25 pairs per theme | DESIGN §2 asks for tokens as data (mobile mirror); the test keeps CSS, data and WCAG in step | **Done** |
-| D59 | T1.8 contrast fixes beyond DESIGN §2.2: light muted `#746559`, dark secondary-text `#B87454`, inputs `#97887B`/`#78675B`, `--destructive-foreground` `#FFF9F1`/`#601410`, `--scrim` | Pairs the components draw that DESIGN hadn't measured failed WCAG (muted on fills 4.16, brown on dark cards 4.07, white on light-red 1.71, input borders 1.3) | **Done** |
-| D60 | Route guard reads `auth.isSignedIn` from router context (Clerk `useAuth` after `isLoaded`); `router.invalidate()` when it changes; signed out → `redirect({ href: absolute /sign-in?redirect_url=/app… })` (full page load) | Clerk isn't loaded during the first render; an absolute href makes TanStack leave the SPA for Next's page | **Done** |
-| D61 | `trailingSlash: 'never'`; the dashboard link is still built as `/app/` (TanStack joins basepath + `/`), Next 308s `/app/` → `/app` on reload | Accepted: client navigation never hits Next; only reloads redirect once | **Done** |
-| D62 | `pnpm dev` (web) = `tsr generate && concurrently "tsr watch" "next dev"`; `routeTree.gen.ts` committed | Router plugin has no Turbopack support (D7); concurrently works the same on Windows and Unix; committed tree keeps typecheck working without a generate step | **Done** |
-| D63 | React Query defaults in `lib/query-client.ts` (30 s / 10 min, focus refetch, 1 retry, never on 4xx, mutations never) + `QUERY_TIMES` per data type | ARCHITECTURE §6; one place to tune caching | **Done** |
-| D64 | Time zone: the browser reports `Intl…timeZone` once per page load (`user.syncTimeZone`); the server stores it only if it differs; a manual choice in Settings (T7.5) must switch this off | `user_settings.timezone` defaults to UTC, so greetings were wrong until something set it; no migration needed now | **Done** |
-| D65 | The web app takes API types from `RouterOutputs` (`lib/dashboard-types.ts`), never from `@repo/services` | Keeps the web app independent of server code; types still come from one source | **Done** |
-| D66 | Night greeting copy is "Working late, {name}?" | "Good night" reads as a goodbye | **Done** |
-| D67 | Palette v2: neutral greys + white cards, brand orange `#F26B1D` (accessible `#C2410C` for text/buttons), violet highlight, green/red only for change lines; replaces the poster palette | Your request (2026-12-08) to match reference B's colours in both modes | **Done** |
-| D68 | Dashboard layout follows reference B closely (sidebar with account card, Connected apps group, user card + Settings/Log out; KPI cards with dot sparklines; big dot-matrix chart; sortable table); no brand, names or data copied | Your request (2026-12-08): "change the dashboard as per the reference" | **Done** |
-| D69 | The big chart shows **your activity** (history_log per local day, you vs assistant), not mail volume | It's the only real data before Gmail connects (Phase 3); mail volume can be added as a series later | **Done** |
-| D70 | Dot charts are our own small components (SVG sparkline, HTML dot matrix), not EvilCharts | A dot matrix isn't an EvilCharts chart; HTML dots stay round at any width | **Done** |
-| D72 | Prettier covers code only (`ts, tsx, js, mjs, cjs, css`); Markdown is not formatted. Repo formatted once (style commit); CI runs `pnpm format:check` | Prettier pads Markdown tables (huge doc diffs, breaks row-prefix edits of TRACKER) | **Done** |
-| D73 | CI bundle check scans `apps/web/.next/static` for secret **values** (a canary `CLERK_SECRET_KEY`, `sk_live/test_…`, `whsec_…`, PEM private keys), not variable names | The env schema and Clerk legitimately mention `CLERK_SECRET_KEY` by name in client code; only a value would be a leak | **Done** |
-| D75 | Corsair's Hub returns everyone to the **web page** `/app/integrations/return` (its `hub.redirectURL`); the page calls `integrations.finishConnect` (signed in), which returns the stored, allowlisted `returnTo` once. Replaces Q18's API route | A browser trip to our API carries no token, so an API route can't tell whose connect finished; the Hub's redirect has no tenant | **Done** |
-| D76 | Corsair pinned to **0.2.69** (+ gmail 0.1.16, googlecalendar 0.1.11), not the newest: pnpm's release-age guard refused same-day releases and Corsair ships several a day. Its postinstall (downloads frpc) is **disallowed** (`allowBuilds: corsair: false`) | Supply-chain safety; we run with `tunnel: false` | **Done** |
-| D77 | `/api/corsair` uses `express.raw` and sets `req.rawBody`; replaces the old "express.json first" note | Corsair ≥ 0.2.6x verifies the Hub's HMAC over the exact bytes and warns that re-serialised JSON fails | **Done** |
-| D78 | Status rules: Corsair `connected` → connected; otherwise a row that was connected → `needs_reconnect`; a connect older than 60 min → back to `not_connected` (or `needs_reconnect` if it had worked); disconnect keeps the row as `disconnected` | Corsair reports `missing_credentials` both for "never connected" and "access lost"; only our row knows which | **Done** |
-| D79 | T2.6 (backfill on connect) moves to Phase 3 (Gmail) and Phase 4 (Calendar) | It writes to `emails` / `calendar_events` and needs the job runner; both arrive there | **Done** (Gmail) |
-| D80 | Corsair plugins run in **cautious** mode (writes allowed, destructive calls need approval). The AI agent (Phase 5) must wrap every tool call in `runAsAgent()` = Corsair `runWithMode("strict")`; Corsair keeps the stricter of the two | In strict mode Corsair refused the user's own clicks (archive, star) as unapproved writes. The agent still gets approval-for-every-write | **Done** |
-| D81 | Background jobs: **pg-boss 12.41.0** inside `apps/api` (schema `pgboss`, `app_system` role, `stately` queues, one waiting job per person via `singletonKey`). Services queue work through a small `JobQueue` interface (`utils/jobs.ts`), so they don't depend on pg-boss and tests record jobs instead. `JOBS_ENABLED=false` turns the worker off | The plan's choice (ARCHITECTURE §8); no Redis needed | **Done** |
-| D82 | Disconnecting Gmail deletes OneDesk's copies of that mail (`emails`, and with them `email_priority`) in the same transaction. Gmail itself is untouched; reconnecting imports again | Keeping copies of mail from an account you disconnected would surprise you and is data we no longer need | **Done** |
-| D74 | "Where you're signed in" ships now on /app/settings (rest of Settings stays Phase 7); "Sign out all other devices" revokes one by one from the client, stopping at the first failure | Finishes T1.22 without a new endpoint; the sensitive limit (10/min) covers normal use and the error says to wait | **Done** |
-| D71 | Route errors say "We couldn't reach the OneDesk server" for network failures; in development they also name `NEXT_PUBLIC_API_URL` and link to the API's /health | Your "Failed to fetch" report: the cause is almost always setup (API not running, wrong URL, `WEB_URL`/CORS) | **Done** |
-| D52 | Shared test helpers in `@repo/services/testing` (throwaway RSA key, Svix secret, AES key; signed tokens/webhooks) and import-free `@repo/services/test-env` for vitest configs | No test reaches Clerk or Svix; every package tests auth the same way | **Done** |
-| D41 | Disable Next's auto-generated `apps/web/AGENTS.md` (`agentRules: false`, `experimental.agentUpgrade: false`) | One source of agent rules (RULES/CLAUDE); avoids tool-written instructions in the repo | **Done** (reversible) |
-| D36–D40 | Corsair 0.2 follow-ups: Q18 connect return via `GET /integrations/return`; Q19 core `buildCorsairTools` instead of `@corsair-dev/mcp`; Q20 `encryptDataAtRest: true`; Q21 `hub.tunnel: false` + one ngrok tunnel; Q22 `oauthMode: 'managed'` in dev, production choice before launch | Found while re-verifying `corsair@0.2.63` source (Gotchas) | **Decided** (2026-12-07, "use the defaults") |
-| D35 | Cross-platform readiness rules (ARCHITECTURE §17, RULES §6a) | A mobile app comes later and must reuse backend + shared logic | **Decided** (brief 2026-12-07) |
-| D34 | pnpm 12 supply-chain settings in `pnpm-workspace.yaml`: `allowBuilds` (esbuild, @swc/core), tRPC bundled agent skills declined (`permissions: … skills: false`), `minimumReleaseAgeExclude` written by pnpm for fresh releases we pinned | pnpm 12 fails install on unapproved build scripts and holds back very new releases | **Done** |
-| D33 | TS 6 tsconfig: `node.json` uses `moduleResolution: "bundler"` + `module: "CommonJS"`, `types: ["node"]`, no declaration emit; api uses bundler resolution; web drops `baseUrl` | TS 6 deprecates node10 resolution and `baseUrl`, no longer auto-loads `@types/*`; declaration emit caused TS2883 on source-only packages | **Done** |
-| D32 | Work directly on `main`, no feature branches | Your instruction (2026-12-07) | **Decided** |
-| D31 | Daily quotes: seeded curated public-domain set (authors died before 1929), admin-editable; no AI quotes (Q17) | Your default | **Decided** |
-| D30 | Pro ₹499/month, no annual; Pro daily caps 200 chats / 2,000 classifications / 5,000 embeddings in `plan_limits` (Q14) | Your default | **Decided** |
-| D29 | Distinct red for destructive actions only (`#B3261E` / `#F2B8B5`) (Q16) | "Delete" must not look like the orange "Send" | **Decided** |
-| D28 | `@trpc/react-query` → `@trpc/tanstack-react-query` (`createTRPCContext`) | TanStack Router loaders need `queryOptions` | **Done** (T1.5) |
-| D27 | Newest *compatible* versions: TS 6.0.3 (not 7.0.2), ESLint 9.39.5 (not 10.16.0), zod-openapi 5.4.6 (not 6.0.3), react-day-picker 9.14.0 (not 10) | Peer limits: typescript-eslint 8.74.0 `<6.1.0`, eslint-plugin-react 7.37.5 `≤^9.7`, trpc-to-openapi 3.5.0 needs zod-openapi `^5.4.4`; shadcn calendar is v9 code | **Done** (T1.5) |
-| D26 | Dashboard at `/app`: time-zone greeting, daily quote from `quotes` table, missed/incoming/upcoming, `⌘J` overview; layout per reference B | Your instruction; no hard-coded data | **Decided** |
-| D25 | Anthropic (Claude) BYOK, Pro-only like Gemini; own key may use an allowlist incl. larger models, app key stays cheap (Q15) | Reference UI + your default | **Decided** |
-| D24 | Palette: burnt orange / smoke brown / steel blue (replaces monochrome brief); light-mode text orange `#B94B18`, dark-mode brown text `#B36B4A` for AA | Your palette + measured contrast | **Decided** |
-| D23 | Notifications: react-hot-toast (replace sonner) | Your instruction | **Decided** |
-| D22 | Pro via Razorpay Subscriptions; plan changes only from signed webhooks; prices/limits in `plan_limits` | Your answer | **Decided** |
-| D21 | App OpenAI key only for Pro; free users need BYO key for AI | Your answer | **Decided** |
-| D20 | Scalar docs off in production by default; if enabled, admin-only | Hides attack-surface map | **Decided** |
-| D19 | Feature requests survive account deletion, anonymised (`user_id` SET NULL); votes cascade | Your answer ("keep") | **Decided** |
-| D18 | Follow-ups: default 2, hard cap 3; preview + confirmation dialog before any send | Your answer | **Decided** |
-| D17 | Reconciliation sync on app open (>15 min away) and on reconnect | Webhooks not guaranteed; no timers | **Decided** |
-| D16 | Only EvilCharts `recharts-*` items, not `echarts-*` | Stack mandates Recharts; avoids a second chart engine | **Decided** |
-| D15 | Bearer tokens (no cookies) to API → CORS `credentials: false` | Consistency; no CSRF surface; mobile-ready | **Decided** |
-| D14 | Opaque `users.webhook_token` in webhook URLs | Corsair docs: don't expose internal tenant IDs | **Decided** |
-| D13 | Job runner pg-boss 12 | Postgres-only, inside apps/api | **Decided** |
-| D12 | Realtime via tRPC subscriptions over SSE + Postgres LISTEN/NOTIFY | Stays in tRPC pattern; multi-instance safe; no polling | **Decided** |
-| D11 | Embeddings 1536-dim; `model` column per vector; Gemini uses `outputDimensionality: 1536` | One index, but never mix models in a query | **Decided** |
-| D10 | AI model IDs in env (`AI_MODEL_DEFAULT=gpt-4o-mini`) + allowlist | gpt-4o-mini snapshot reportedly scheduled for shutdown ~Jan 2027 (secondary source, not yet checked on OpenAI's page) | Decided; re-verify Phase 5 |
-| D9 | zod 4 | Starter on zod 4.3.5 → 4.6.7 | **Done** |
-| D8 | Recharts 2.15.4 → 3.x and migrate shadcn `chart.tsx` | EvilCharts registry is built on Recharts 3 | **Done** (3.11.3) |
-| D7 | TanStack routes generated with `@tanstack/router-cli`, not the bundler plugin | Router plugin has no Turbopack support (Next 16 default) | **Decided** |
-| D6 | Corsair management routes not exposed publicly; use `corsair.manage.*` in-process | Management handler has no auth (still true in 0.2: options are only basePath/body limits/error hook) | **Decided** |
-| D5 | Postgres RLS with transaction-local `app.current_user_id` + FORCE RLS + separate DB roles | Defence in depth | **Decided** |
-| D4 | Agent write confirmations use Corsair permissions (`require_approval` → preview → `executePermission`) | Native, frozen args, single-use, tenant-scoped | **Decided** |
-| D3 | Never expose Corsair MCP `run_script`; allowlisted typed tools over `corsair.withTenant(userId)` (Option A) | `run_script` = `new Function(code)` in our process | **Decided** |
-| D2 | Two cache layers: Corsair `corsair_entities` → projection into typed `emails` / `calendar_events` | FKs, composite indexes, RLS, joins | **Decided** |
-| D1 | Corsair tenant ID = our `users.id` (uuid text), not Clerk ID | Clerk ID changes can't orphan data | **Decided** |
-
-## Conventions
-- Module = DB model + service (`model.ts`, `index.ts`) + optional client + tRPC route + web hook + components + route. See RULES §1.
-- History logging happens **inside the same transaction** as the action (`HistoryService.log(tx, …)`).
-- Not-owned → `NOT_FOUND`.
-- Priority levels: urgent / important / normal / low. Shown without colour (DESIGN §2).
-- Times are `timestamptz`, displayed in `user_settings.timezone`.
-- shadcn `components/ui/*` files have no semicolons; keep their style when editing, and don't run Prettier over untouched files.
-
-## Gotchas and API quirks
-- **Two copies of `@trpc/client` can exist** (pnpm makes one per peer set; adding pg-boss brought `@opentelemetry/api` into `next`'s peers for apps/web only). An error from one copy fails `instanceof TRPCClientError` from the other, so 429s looked like unknown errors. Check errors with `isClientError()` (`lib/query-client.ts`, by name), never `instanceof`.
-- **The Gmail plugin has no history API.** Sync lists `after:<last sync − 1 h> -in:drafts` and re-checks the newest 200 INBOX/UNREAD ids to catch archive/read changes made elsewhere. Without `-in:drafts` Gmail lists drafts and every sync re-fetches them.
-- **Corsair `strict` mode blocks the user's own writes** (D80): plugins are `cautious`; the agent wraps calls in `runAsAgent`.
-- **Virtual lists render no rows in jsdom** (the scroller is 0 px tall): the inbox tests give the `conversation-scroller` element a `clientHeight`.
-- **The test Gmail (`fake-corsair.ts`) is per owner**: `createFakeMailbox({ owner })` shows an empty mailbox to every other tenant, like the real thing; without `owner` every tenant shares it.
-- **Flex children need `min-w-0` to shrink**: the app's `<main>` (SidebarInset) didn't have it, so one long line in a conversation widened the whole page past the screen.
-- **react-hot-toast keeps toasts in a global store**: `renderApp` renders a `<Toaster />` and calls `toast.remove()` first, so a toast from one test can't satisfy another.
-- **GitHub Actions + pnpm 12**: `pnpm/action-setup@v6` (version from `packageManager`) before `actions/setup-node@v6` with `cache: pnpm`. pnpm also offers `pnpm/setup@v1` as the successor; switch when convenient.
-- **Next's dev overlay shows errors the page already handled.** A failed loader (e.g. API down → `TRPCClientError: Failed to fetch`) appears in the overlay pointing at `__root.tsx` even though the friendly error page rendered. Check the API (`http://localhost:8000/health`), the `@repo/api` lines in the `pnpm dev` terminal, and DevTools → Network (CORS) before debugging React.
-- **`sr-only` on a `<table>` doesn't hide its width**: tables ignore `width: 1px`, so a hidden table widened the phone layout. Put `sr-only` on a wrapping `<div>`.
-- **Postgres GROUP BY with a bound parameter**: `to_char(created_at AT TIME ZONE $1, …)` in SELECT and GROUP BY are different parameters to Postgres ("must appear in the GROUP BY clause"). Group by position: `.groupBy(sql`1`, sql`2`)`.
-- **shadcn `Empty` has `md:p-12`**: passing `p-4` doesn't override it at md and up; pass `md:p-6` too.
-- **next-themes 0.4.6 (latest, unmaintained since 2025-03) logs "Encountered a script tag while rendering React component"** in development with React 19.2+. Harmless (the theme script runs from the server HTML; production is silent). Revisit if a fixed release appears or replace with a small in-house provider.
-- **Web test harness:** `router/test-api.ts` (fake tRPC, no app imports) + `router/testing.tsx` (`renderApp(path)`). Mock with `vi.mock("~/trpc/client", async () => (await import("~/router/test-api")).trpcClientMock)`; importing the app from a mock factory causes a circular import.
-- **TanStack Router + basepath:** `location.href` in `beforeLoad` excludes the basepath (prefix `/app` yourself); `publicHref` has it but is marked private. The router must only run client-side (`next/dynamic` with `ssr: false` inside a `"use client"` file).
-- **Route files are created/renamed by `tsr`**: it rewrites `createFileRoute("…")` paths to match the file. Run `pnpm dev` (watcher) or `pnpm --filter web routes` after adding a route file, then commit `router/routeTree.gen.ts`.
-- **tailwind-merge doesn't know our type-scale utilities**: it read `text-button` as a colour and dropped `text-primary-foreground` from buttons (wrong label colour). `lib/utils.ts` registers `display, h1–h3, button, label, body, meta, lead` as font sizes; add new `--text-*` sizes there too.
-- **No hard-coded colours in TSX is enforced** by `lib/theme/contrast.test.ts` (Tailwind palette classes and hex values). After `shadcn add`, replace `text-white`/`bg-black/50` with tokens (`text-destructive-foreground`, `bg-scrim`).
-- **Clerk reads its sign-in/up URLs from `process.env` itself**, not from our `env.js` defaults: pass `signInUrl`/`signUpUrl` to `clerkMiddleware(handler, { … })` and `<ClerkProvider>` explicitly or signed-out redirects go to Clerk's hosted Account Portal.
-- **Clerk dev instances bounce a browser through Clerk's domain once** (`x-clerk-auth-reason: dev-browser-missing`) to set the dev-browser cookie; production keys go straight to `/sign-in`. Not a bug in our proxy.
-- **`NEXT_PUBLIC_*` values are inlined at build time:** changing the Clerk publishable key needs a rebuild (and `rm -rf .next` if Turbopack reuses a cache).
-- **`notFound()` under a `<Suspense>` placed in a layout returns HTTP 200** (streaming already started). Put Suspense inside the page, after the `notFound()` check.
-- **react-hook-form `watch()` trips React Compiler** (`react-hooks/incompatible-library`): use `useWatch({ control, name })`.
-- **Radix `Slot` (shadcn `FormControl`) lets child props win:** passing `aria-describedby` to the input drops the form-message link. Put extra descriptions in their own live region instead.
-- **jsdom lacks `ResizeObserver` and `document.elementFromPoint`** (input-otp uses both): inert stand-ins in `apps/web/vitest.setup.ts`.
-- **Check for a stale `next-server` before smoke tests:** an old `next start` on the same port makes every check hit the previous build (`EADDRINUSE` only shows in its log).
-- **Clerk `verifyToken` (exported from `@clerk/backend` 3.x) THROWS** the first verification error (`withLegacyReturn`); only the internal one returns `{ data, errors }`. `verifyClerkSessionToken` wraps it in try/catch: an uncaught throw would have turned bad tokens into 500s. Found by the JWT test suite.
-- **Clerk 3.x requires `azp` once `authorizedParties` is set** (a token without `azp` is rejected with `token-invalid-authorized-parties`). Fine for the web. **Phase 9 (mobile):** native Expo tokens may carry no `azp`/origin; decide then (separate verification path for the mobile client), do not drop `authorizedParties` for the web.
-- **Clerk session tokens carry JOSE header `cat: "cl_B7d4PD111AAA"`** (JWT templates: `cl_B7d4PD222AAA`); test tokens must include it.
-- **Vitest configs load imported workspace files with Node's resolver**: anything a config imports (`@repo/database/test-urls`, `@repo/services/test-env`) must have no extensionless relative imports. Test setup files (`setupFiles`) go through Vite and may import freely.
-- **tRPC `createCaller` errors are raw `TRPCError`s**: the `errorFormatter` (plain-language messages, no stack) only shapes the wire response. Test client-facing messages through `fetchRequestHandler`, not the caller.
-- **`vi.mock` is hoisted above imports**: mock `@repo/services/clients/clerk` (or `../clients/clerk`) with a partial `importOriginal` and import the services normally; the mock applies to services' relative imports too (same resolved file).
-- **Services and trpc packages have no ESLint config yet** (only web + api lint). T1.32 adds lint for every package.
-- **Corsair 0.2.63 (verified from package types, 2026-12-07):**
-  - `createCorsair(config)`: `database` accepts `pg` Pool | postgres.js `Sql` | Kysely | better-sqlite3 (corsair depends on kysely + kysely-postgres-js). Extra options: `dbTables` (rename `corsair_*` tables), `multiAccount` (keep off), `encryptDataAtRest` (Q20), `manual` (self-hosted connect), `errorHandlers`.
-  - `approval` → renamed `permissions` (deprecated name). Global: `{ timeout: '15m', onTimeout: 'deny', mode: 'asynchronous' }`. Plugin modes `open | cautious | strict | readonly`; policies `allow | deny | require_approval`; risk levels `read | write | destructive`.
-  - `withTenant(id, { accounts?, connectLinks? })`: `connectLinks` defaults to true, so a call to an unconnected app mints a connect link and spends the Hub's hourly allowance. **Jobs must pass `connectLinks: false`.**
-  - `manage`: `tenants.list/create/get`, `plugins.list/get`, `connectionStatus.get({ tenantId })`, `permissions.get`, `connect.createLink({ plugin, tenantId, oauthMode?: 'byo'|'managed', providerName? })` → `{ connectUrl, expiresAt?, tenantId }`, `connect.resolve`, `connect.oauthCallback`, **`disconnect({ plugin, tenantId, account? })`** (new).
-  - **No per-link return URL**: `hub.redirectURL` is project-wide (Q18).
-  - `hub`: `projectApiKey`, `signingSecret`, `apiUrl`, `instanceKey` (multi-instance hosts), `oauthCallbackUrl`, `redirectURL`, `tunnel` (`ck_dev_` keys auto-tunnel via frpc; `false` or `CORSAIR_TUNNEL=0` to opt out; Q21), `allowWorkflowExecution` (**keep off**: evaluates Hub-delivered code in-process).
-  - Exports still present: `processWebhook(corsair, headers, body, { tenantId })`, `executePermission(corsair, token)`, `managementHandler` / `toExpressHandler` (no auth). New core helpers: `buildCorsairTools(corsair, { plugin?, operations?, tenantId? })` → `{ name, operation, description, schema, execute }[]`, `listOperations`, `getSchema`, `getInputSchema` (Q19).
-  - `@corsair-dev/mcp` 0.1.147 depends on corsair 0.2.63, express 4, `@modelcontextprotocol/sdk`, `@ai-sdk/mcp`, LangChain/Mastra/LlamaIndex adapters, and ships a `corsair-mcp` bin. Tool helper: `buildCorsairToolDefs(options)`.
-  - All nine plugins accept corsair 0.2 (googledocs needs ≥ 0.2.13) and zod ^4.1.13.
-- **Corsair (unchanged):** `multiTenancy: true` makes `withTenant()` mandatory (type-level). Five tables; `tenant_id` is TEXT with **no FK** to users → delete explicitly on account deletion.
-- **Corsair Express mount (0.2.69, replaces the 0.2.63 note):** Hub delivery needs the **raw** body (`express.raw` + `req.rawBody`); a JSON parser in front makes the signature check fail ("Invalid tunnel signature"). Mounted before the `/api` OpenAPI middleware, which shares the prefix.
-- **Corsair says `missing_credentials` for a person who never connected**, not `not_connected` (that means the plugin isn't set up at all). Don't treat it as "lost access" without our row (D78).
-- **Corsair development delivery URL:** with a `ck_dev_` key Corsair sends the Hub `CORSAIR_DELIVERY_URL`, else `http://localhost:${PORT||3000}/api/corsair` (the web port, and unreachable anyway). Set it to the ngrok URL (SETUP §7b).
-- **Corsair gmail plugin:** `usersGetProfile` isn't in the nested API tree in 0.1.16; the connected address comes from the account key `gmail.keys.get_email_address()`. Calendar stores no address.
-- **pnpm `minimumReleaseAge`:** `pnpm add` of a same-day release adds it to `minimumReleaseAgeExclude` and fails on its build script. Revert the workspace file and pick an older version (D76).
-- **Corsair Hub keys:** `ck_dev_…` locally, `ck_prod_…` in prod; prod delivery URL registered in the Hub dashboard.
-- **Corsair webhooks are not guaranteed** (docs). Out-of-order updates are backfilled by Corsair automatically.
-- **Gmail realtime:** `@corsair-dev/gmail` `gmailSubscribe` arms `users.watch` on *our* Google Cloud Pub/Sub topic; Hub verifies the Pub/Sub push JWT. Watch expires ~7 days → renewal job.
-- **Gmail send:** `messages.send` input is `raw` (base64url RFC 2822 MIME) → we build MIME ourselves (`utils/mime.ts`).
-- **Gmail search:** `messages.list` input accepts `q` → friendly filters compile to it.
-- **Calendar:** `events.create/update` accept `conferenceData.createRequest` + `conferenceDataVersion` (Meet) and `sendUpdates` (invites). Re-check for a "list calendars" endpoint in googlecalendar 0.1.11; else primary calendar.
-- **Clerk `verifyToken`:** options `jwtKey | secretKey`, `authorizedParties` (azp), `audience`, `clockSkewInMs`. **No issuer option** → check `iss` ourselves. `@clerk/nextjs` 7.12.2 peers: next `^16.1.0-0`, react `~19.3.0-0` (OK with 19.3.1).
-- **EvilCharts registry:** `https://evilcharts.com/r/registry.json`; items like `recharts-bar-chart`; source imports `@/registry/ui/...` → confirm shadcn rewrites to `~/…` on install.
-- **TanStack Router + Next 16:** use router CLI generation (D7).
-- **pgvector:** need ≥ 0.8 for `hnsw.iterative_scan`. Image `pgvector/pgvector:pg17`.
-- **TypeScript 6:** `moduleResolution: node`/`node10` and `baseUrl` are deprecated (error TS5107/TS5101); `@types/*` are no longer auto-included (set `types`); `declaration: true` on source-only packages triggers TS2883 "inferred type cannot be named" for drizzle/tRPC exports.
-- **pnpm 12:** install fails with `ERR_PNPM_IGNORED_BUILDS` until build scripts are approved (`pnpm approve-builds <pkg>` writes `allowBuilds`). `pnpm approve '!<pkg>'` declines a package's extra requests (used for tRPC's bundled agent skills). Very new releases are held back unless listed in `minimumReleaseAgeExclude` (pnpm writes the entries when you pin them).
-- **Node 25+ no longer ships Corepack:** install pnpm with `npm i -g pnpm@12.26.0` (or a version manager), not `corepack enable`.
-- **eslint-plugin-react-hooks 7** adds React Compiler rules (`set-state-in-effect`, `purity`, …). Prefer real fixes (e.g. `useSyncExternalStore` for media queries); scoped disable only with a reason.
-- **Recharts 3:** `Tooltip` props no longer include `payload`/`label` (read from context) → custom tooltip content types its props from `DefaultTooltipContentProps`; legend content takes `LegendPayload[]`; `dataKey` may be a function (don't use it directly as a React key).
-- **react-resizable-panels 4:** `PanelGroup` → `Group` (`direction` → `orientation`), `PanelResizeHandle` → `Separator`. The Group sets its own flex direction; a Separator inside a vertical Group has `aria-orientation="horizontal"`.
-- **tRPC 11 React:** `createTRPCContext<ServerRouter>()` → `{ TRPCProvider, useTRPC, useTRPCClient }`; create the client with `createTRPCClient` (the `createTRPCProxyClient` alias is deprecated).
-- **Next build prerenders `/`** and the starter page calls the API during the build → set `NEXT_PUBLIC_API_URL` to a running API or the build fails. Goes away when `/` becomes the landing page (T1.28 / T9.1).
-- **tsup (T1.1):** the api bundle includes `@repo/*` **and all third-party deps** (`noExternal: [/^@repo\//, /.*/]`, `external: ['pg-native']`). With pnpm's isolated `node_modules`, a dep of `@repo/logger` (winston) or `@repo/database` (pg) is not resolvable from `apps/api/dist`, so leaving them external breaks `node dist/index.js`. Add any native/optional module that fails to bundle to `external` and to apps/api dependencies.
-- **dotenv 18 ships its own `dotenv` bin** (`dotenv run [-q] -- <cmd>`), which shadows dotenv-cli's `dotenv` in any package that depends on both. `packages/database` (depends on `dotenv` for `dotenv/config`) now uses `dotenv run -q -- drizzle-kit …` and no longer has `dotenv-cli`; root, api, services, trpc and web keep dotenv-cli (`dotenv -- …`). Missing `.env` is not an error for either.
-- **Next 16.5 writes `AGENTS.md` into the app on `next dev`** (agent rules + "upgrade reminders"). Disabled in `apps/web/next.config.js` with `agentRules: false` and `experimental.agentUpgrade: false`; our agent rules live only in RULES.md / CLAUDE.md.
-- **Vitest/Vite sets `process.env.BASE_URL = "/"`** (Vite's base path), which collides with the api's `BASE_URL`. Test configs set `BASE_URL` explicitly. CommonJS packages name their config `vitest.config.mts`.
-- **Env parsers** (`parseApiEnv`, `parseLoggerEnv`, `parseServicesEnv`, …) take `Record<string, string | undefined>` (not `NodeJS.ProcessEnv`, whose `NODE_ENV` is narrowed by some type packages) and throw `Invalid environment variables for <package>` + `z.prettifyError` output.
-- **Postgres for tests/dev without Docker:** `TEST_DATABASE_ADMIN_URL` (default `postgres://postgres:postgres@localhost:5432/postgres`) must be a superuser. `packages/database/test-urls.ts` is side-effect free so vitest configs can import it; `testing.ts` pulls in the init script.
-- **drizzle-kit `--out` is resolved as `./<value>`**: pass relative paths. Its CLI is `bin.cjs` next to the main entry (exports only `.` and `./api`).
-- **drizzle imports:** tables from `@repo/database/schema`; `db`, `systemDb`, `sql`, operators and `Tx` from `@repo/database`.
-- **express `cors` with a string `origin`** sends that origin to every caller; use a function so non-allowed origins get no CORS headers.
-- **Express request augmentation:** `declare global { namespace Express { interface Request { … } } }` (the `express-serve-static-core` module isn't resolvable under pnpm).
-- **Env files per package:** each app/package loads its own `.env` (api via dotenv-cli, web via Next, database via dotenv). Until T1.3 fixes `setup.sh`, copy the root `.env` into `apps/api`, `apps/web` and `packages/database` (docs/SETUP.md).
-
-## Dependency matrix (npm, checked 2026-12-07; installed unless marked "later")
-
-| Package | Starter | Now | Note |
-|---|---|---|---|
-| node / pnpm | >=18 / 9.0.0 | 26.14.0 LTS / 12.26.0 | `engines.node >=26.0.0`; `packageManager pnpm@12.26.0` |
-| typescript | 5.9.2–5.9.3 | **6.0.3** (exact) | 7.0.2 blocked: typescript-eslint 8.74.0 peer `>=4.8.4 <6.1.0` |
-| next / react / react-dom | 16.1.0 / 19.2.0 | 16.5.1 / 19.3.1 / 19.3.1 (exact) | |
-| @types/react / @types/react-dom / @types/node | 19.2.2 / 19.2.2 / 22.15.3 | 19.3.3 / 19.3.0 / 26.6.11 | @types/node added to every TS package |
-| eslint / @eslint/js | 9.39.1 | **9.39.5** | 10.16.0 blocked: eslint-plugin-react 7.37.5 peer `≤^9.7`; @eslint/js 10 needs eslint 10 |
-| typescript-eslint / @next/eslint-plugin-next / eslint-plugin-react-hooks | 8.50 / 15.5 / 5.2 | 8.74.0 / 16.5.1 / 7.1.1 | react-hooks 7 = React Compiler rules |
-| eslint-config-prettier / eslint-plugin-only-warn / eslint-plugin-turbo / globals | 10.1.1 / 1.1.0 / 2.7.1 / 16.5.0 | 10.1.9 / 1.2.1 / 2.11.14 / 17.15.0 | |
-| turbo / prettier | 2.7.2 / 3.7.4 | 2.11.14 / 3.10.2 | |
-| tailwindcss + @tailwindcss/postcss / postcss | 4.1.18 / 8.5.6 | 4.3.5 / 8.5.34 | |
-| @tanstack/react-query | 5.90.16 | 5.108.6 | |
-| @trpc/server, client, tanstack-react-query | 11.8.1 | 11.36.7 (exact) | `@trpc/react-query` removed |
-| trpc-to-openapi / zod-openapi | 3.1.0 / (peer only) | 3.5.0 / **5.4.6** | zod-openapi 6.0.3 blocked (peer `^5.4.4`); now an explicit dep |
-| zod | 4.3.5 | 4.6.7 | |
-| drizzle-orm / drizzle-kit / pg / @types/pg | 0.45.1 / 0.31.8 / 8.16.3 / 8.16.0 | 0.45.4 / 0.31.11 (exact) / 8.23.1 / 8.23.1 | |
-| dotenv / dotenv-cli | 17.2.3 / 11.0.0 | 18.0.10 / 11.1.0 | dotenv 18 bin shadows dotenv-cli → `packages/database` uses `dotenv run -q --` and dropped dotenv-cli |
-| express / cors / @scalar/express-api-reference | 5.2.1 / 2.8.5 / 0.8.30 | 5.3.0 / 2.8.6 / 0.10.47 | `apiReference({ url })` unchanged |
-| tsup / tsx / @swc/core | 8.5.1 / 4.21.0 / 1.15.8 | 9.0.0 / 4.23.15 / 1.16.30 | tsup 9 builds with the existing config |
-| winston | 3.19.0 | 3.19.0 | |
-| recharts (+ react-is) | 2.15.4 | 3.11.3 (+ 19.3.1) | `chart.tsx` migrated |
-| react-hook-form / @hookform/resolvers | 7.70.0 / 5.2.2 | 7.93.0 / 7.0.12 | resolvers 7 keeps `@hookform/resolvers/zod`; needs RHF ≥ 7.55 |
-| react-day-picker | 9.13.0 | **9.14.0** | 10.0.2 held: shadcn `calendar.tsx` is v9 code |
-| react-resizable-panels | 4.2.1 | 4.27.1 | `resizable.tsx` migrated |
-| @radix-ui/* | various | latest (e.g. dialog 1.3.3, select 2.4.3) | see `apps/web/package.json` |
-| @t3-oss/env-nextjs, date-fns, input-otp, cmdk, vaul, embla-carousel-react, next-themes | 0.13.10, 4.1.0, 1.4.2, 1.1.1, 1.1.2, 8.6.0, 0.4.6 | 0.13.11, 4.4.0, 1.5.0, 1.1.1, 1.1.2, 8.6.0, 0.4.6 | |
-| class-variance-authority, clsx, tailwind-merge, tw-animate-css | 0.7.1, 2.1.1, 3.4.0, 1.4.0 | 0.7.1, 2.1.1, 3.7.3, 1.4.0 | |
-| lucide-react / sonner | 0.562.0 / 2.0.7 | removed (T1.7 / T1.5b) | |
-| @clerk/nextjs / @clerk/backend / svix | — | 7.12.2 / 3.36.2 / 2.11.2 | web / services |
-| iconoir-react / server-only | — | 7.12.2 / 0.0.1 | web |
-| Manrope | — | @fontsource-variable/manrope 5.3.2 (files copied into `apps/web/app/fonts`, package not installed) | OFL-1.1 |
-| helmet / express-rate-limit | — | 8.3.0 / 8.7.5 | api, services |
-| google-auth-library | 10.5.0 | 11.3.4 (temporary) | removed in T1.2 |
-| @tanstack/react-router / router-cli / concurrently | — | 1.171.0 / 1.168.2 / 10.1.0 | web (T1.28) |
-| corsair / @corsair-dev/gmail / @corsair-dev/googlecalendar | — | 0.2.69 / 0.1.16 / 0.1.11 (exact) | services (Phase 2, D76) |
-| pg-boss | — | 12.41.0 (exact) | api (Phase 3, D81) |
-| @tanstack/react-virtual | — | 3.14.33 (exact) | web (Phase 3) |
-| later (checked, not installed) | — | motion 15.0.1, razorpay 2.9.8, openai 7.71.0, @google/genai 3.7.0, @anthropic-ai/sdk 1.17.0, react-hot-toast 2.6.1, pgvector 0.3.1, vitest 5.1.2 (peer vite ^6–8), @playwright/test 1.65.2, @axe-core/playwright 4.14.1, shadcn CLI 4.24.1, corsair 0.2.63 + plugins (TRACKER), @corsair-dev/mcp 0.1.147 (only if Q19 = keep) | re-check with `npm view` at install time |
-
-## Starter facts (verified from the real repo; corrected 2026-12-07)
-- API: Express 5 + tRPC 11 + trpc-to-openapi + Scalar at `/docs`, `/openapi.json`; tRPC at `/trpc`, REST at `/api`; port 8000; CommonJS build via tsup; strings "Streamyst" ×3 in `server.ts`.
-- Web: `~/*` path alias; `env.js` via `@t3-oss/env-nextjs` (only `NEXT_PUBLIC_API_URL`); QueryClient `staleTime: Infinity`; ThemeProvider `defaultTheme="light"` while `<html className="dark">` is hard-coded; shadcn new-york, `iconLibrary: lucide`; 53 files in `components/ui/`.
-- 20 shadcn files import lucide (accordion, breadcrumb, calendar, carousel, checkbox, command, context-menu, dialog, dropdown-menu, input-otp, menubar, navigation-menu, pagination, radio-group, resizable, select, sheet, sidebar, sonner, spinner) → Iconoir in T1.7.
-- DB: `drizzle(env.DATABASE_URL)` with no pool config; `models/user.ts` defines `usersTable` (`full_name`, `email`, `email_verified`, `profile_image_url`, non-tz timestamps); `schema.ts` re-exports it; one migration `0000_dusty_morg.sql`.
-- `services/user/index.ts` imports `usersTable` (unused) and reads the Google env defined in `services/env.ts`: the starter **does** typecheck (Rev 2 said otherwise).
-- `auth` router **is** registered; no "Chai Forms" string; `hooks/api/health.ts` missing; Prettier `tabWidth: 2`; root `packageManager pnpm@9.0.0`.
-
-## Commands
-| Command | Purpose |
+| # | Answer |
 |---|---|
-| `npm i -g pnpm@12.26.0` | install pnpm (Node 26 has no Corepack) |
-| `pnpm install` | install (approved build scripts: esbuild, @swc/core) |
-| `pnpm check-types` | `tsc --noEmit` in all 6 packages (web runs `next typegen` first) |
-| `pnpm lint` | ESLint (web + api, `--max-warnings 0`) |
-| `ngrok http 8000` + `CORSAIR_DELIVERY_URL` | lets the Corsair Hub deliver connects to your local API (SETUP §7b) |
-| `pnpm format` / `pnpm format:check` | Prettier on code files (not Markdown); CI runs the check |
-| `pnpm build` | api (tsup) + web (next build) |
-| `pnpm dev` | web + api (+ `tsr watch` once T1.28 lands) |
-| `./setup.sh` | first-time setup (after T1.3: `.env.example`, docker, migrate, seed); Git Bash/WSL on Windows |
-| `docker compose up -d` | Postgres (+ pgvector after T1.11) |
-| `pnpm --filter @repo/database db:init` | roles + extensions as superuser (`DATABASE_ADMIN_URL`); docker does this on first start |
-| `pnpm db:generate` / `db:migrate` / `db:check` / `db:seed` | Drizzle: new migration / apply (app_migrator) / drift check (no DB needed) / idempotent seed (quotes) |
-| `pnpm --filter @repo/database db:generate -- --custom --name=<x>` | empty migration for hand-written SQL (grants, RLS, triggers) |
-| `pnpm test` | Vitest in every package (each builds its own `onedesk_test_<package>` DB; Postgres must be running) |
-| `ngrok http 8000` | public URL for webhooks (set `NGROK_URL`) |
+| Q1 | Name: **OneDesk — a single desk for all your work tools** |
+| Q2 | Starter received (pasted); audited in ARCHITECTURE §14c |
+| Q3 | Reference UI: "Your AI key" page; rest built simple for now |
+| Q4 | Option A: allowlisted typed tools, no `run_script` |
+| Q5 | Yes: reconciliation sync on app open and reconnect |
+| Q6 | Yes: pg-boss |
+| Q7 | Yes: tRPC subscriptions over SSE |
+| Q8 | Default 2 follow-ups (cap 3) + confirmation dialog before sending |
+| Q9 | Pro via Razorpay purchase, usage-metered |
+| Q10 | Keep feature requests, anonymised |
+| Q11 | My call: Scalar off in production by default, admin-only if enabled |
+| Q12 | Yes: `exactOptionalPropertyTypes`, newest TypeScript that doesn't break tooling (6.0.3) |
+| Q13 | App OpenAI key only for Pro users |
+| Q14 | Pro ₹499/month, no annual plan; Pro daily caps 200 AI chat messages, 2,000 priority classifications, 5,000 embeddings (seeded in `plan_limits`, editable later) |
+| Q15 | With their own key users may pick from an allowlist that includes larger models (they pay); the app key stays on GPT-4o mini / cheap models only. Claude BYOK is Pro-only like Gemini. Reference copy softened to "other models" |
+| Q16 | Yes: distinct red only for destructive actions (Delete, Disconnect, Remove key): `#B3261E` light / `#F2B8B5` dark |
+| Q17 | Seeded, curated public-domain quotes (authors who died before 1929), admin-editable; no AI-generated quotes |
+| — | Git: work directly on `main`, no feature branches (2026-12-07) |
+| Q18 | Connect return: Hub `redirectURL` → `GET /integrations/return` → stored, allowlisted `returnTo` |
+| Q19 | Agent tools from core `buildCorsairTools({ operations: allowlist, tenantId })`; `@corsair-dev/mcp` not installed |
+| Q20 | Corsair `encryptDataAtRest: true` |
+| Q21 | Corsair `hub.tunnel: false`; one ngrok tunnel for Hub, Clerk and Razorpay |
+| Q22 | `oauthMode: 'managed'` in development; production choice before launch (tracked below) |
 
-## Changelog
-- 2026-12-14 — Phase 3A (Gmail read side): `emails` / `email_priority` with RLS and full-text index, Gmail parsing (plain text only), GmailService (import 90 days / 2,000 messages, throttled sync, list by conversation, thread, labels, archive / trash / read / star / label with history), pg-boss job runner in the API (D81), import queued on connect, disconnect deletes copies (D82), dashboard mail counts from real data, `gmail.*` routes, Inbox page (virtualised list, tabs, folders, quick actions with Undo, keyboard) and conversation view. Fixed: 429 messages lost when two `@trpc/client` copies exist; page wider than the screen when a line was long. Tests: services 192, trpc 106, api 36, database 14, web 268, logger 6. Checked in Chrome (light, dark, phone) with fake data; production build OK.
-- 2026-12-11 — Phase 2 (T2.1–T2.5, T2.7, T2.8): Corsair client (0.2.69, pinned), `connected_accounts` with RLS, IntegrationsService + `integrations.*` routes, Hub delivery at `/api/corsair` (raw body, management paths 404), Connect apps page with the 3-step guide, return page, reconnect banner, sidebar status, setup checklist, `CORSAIR_*` settings (all or none) and SETUP §7b. Tests: services 146, trpc 61, api 33, database 12, web 243, logger 6. Checked in Chrome (light, dark, phone, guide, banner).
-- 2026-12-09 — Phase 1 wrap-up: Settings "Where you're signed in" (T1.22), auth hand-off tests (T1.31), CI workflow (T1.32: mirror, format, types, lint, db:check, tests with pgvector Postgres, build, bundle secret scan) and a one-time Prettier format of the repo. Tests: web 222, services 82, trpc 40, api 22, database 11, logger 6. Every CI step run locally; Settings checked in Chrome (light, dark phone, confirm dialog).
-- 2026-12-08 — Reference-B redesign (your request): palette v2 in both themes (35 contrast pairs each), app layout T1.29 (sidebar with account card, nav, Connected apps, user card, Settings, Log out; skip link; sticky top bar), dashboard rebuilt (KPI cards with dot sparklines and change vs last week, Your activity dot-matrix chart with Week/Month from `dashboard.summary.activity`, sortable Incoming mail table, Meetings/Missed cards), friendlier network error. Tests: services 82, trpc 40, web 193. Checked in Chrome (light, dark, phone, month view) with fake data; production build OK.
-- 2026-12-08 — T1.28b dashboard: `dashboard.summary` (greeting from the user's zone, daily quote, AI actions this week, Gmail/Calendar parts ready for Phases 3–4), `user.syncTimeZone`, presence pings, greeting card / KPI row / Missed–Incoming–Upcoming columns with Connect empty states, skeleton. Tests: services 80, trpc 40, web 154. Checked in Chrome (light, dark, phone) with fake data.
-- 2026-12-08 — T1.28 routing shell (route groups, TanStack Router under /app with typed routes, guard, loaders, intent preload, not-found/error/pending states, phase placeholders for every planned page, `useHealth`) and T1.30 React Query defaults. Web tests 138; dev watcher, signed-out deep links and production build checked.
-- 2026-12-08 — T1.8: OneDesk palette (tokens as data + CSS), destructive/scrim/input tokens, theme toggle (Light/Dark/System, system default), contrast test (25 pairs × 2 themes) + hard-coded-colour guard; fixed tailwind-merge dropping colour classes next to type-scale classes. Web tests 115.
-- 2026-12-07 — Web auth: Manrope self-hosted (T1.6), Iconoir everywhere (T1.7), Clerk provider + /app protection (T1.18), custom sign-up / sign-in / reset / SSO callback / continue / tasks pages (T1.19–T1.21), bearer tRPC client with one fresh-token retry (T1.25). Web tests 48. Production build verified; signed-out /app → /sign-in; unknown auth paths 404. Not yet run against a real Clerk instance.
-- 2026-12-07 — Phase 1E backend auth: Clerk client (session-token category, issuer, azp; throws caught → 401), HistoryService, AuthService (verify, sessions, revoke), UserService (tenant resolution, profile sync, touch, account deletion incl. Corsair rows), idempotent Clerk webhooks, tRPC lazy auth context + protected/rate-limited/admin procedures, `auth.*` and `user.*` routes, `/webhooks/clerk` raw-body route, admin-only production docs. Tests: services 64, trpc 30, api 22 (+ logger 6, database 11, web 3). Built api smoke-tested (401 bad webhook, 401 anon, no secrets in logs).
-- 2026-12-07 — Step A sync: planning docs added to the repo; contradictions from the brief fixed (palette tokens wording, react-hot-toast, Prettier 2, pnpm 9 → 12.26, no "Chai Forms", `auth` router registered, missing `hooks/api/health.ts`, reference images received, stale T0.4 blocker removed, reconciliation decided, Home first in nav, route list incl. `/app`, `/app/settings/ai-key`, `/app/settings/billing`, vendor list + `@anthropic-ai/sdk`/`razorpay`, `LOGGER_LEVEL`, AI-key copy softened, versions refreshed, `dashboard`/`billing`/`realtime` modules); Q14–Q17 defaults recorded; cross-platform rules added; Corsair 0.2.63 re-verified (Q18–Q22 raised); `docs/SETUP.md` added.
-- 2026-12-07 — T1.5 done: pnpm 12.26.0 / Node 26.14.0, all deps newest compatible, TS 6 tsconfig fixes, tRPC → tanstack-react-query, resizable v4, Recharts 3 chart types, react-hooks 7 fixes, api ESLint config. check-types / lint / build green; api smoke-tested.
-- 2026-12-07 — Repo rebuilt from the starter dump into git (`main`): baseline commit of the untouched starter + `.gitignore`.
-- 2026-11-01 — Revision 2: applied your answers (OneDesk, Option A tools, reconciliation sync, pg-boss, SSE subscriptions, follow-ups 2/3 + confirm dialog, Razorpay billing, anonymised feature requests, Scalar prod policy, exactOptionalPropertyTypes, Pro-only app key, poster palette, react-hot-toast, dashboard + ⌘J overview, Claude BYOK from the reference UI). Audited the starter; built the dependency matrix with peer checks; measured palette contrast.
-- 2026-10-27 — Step 0: read Corsair docs, inspected `@corsair-dev/*` packages, Clerk `verifyToken` docs, EvilCharts registry, current versions. Created PRD, ARCHITECTURE, DESIGN, SECURITY, MEMORY, RULES, CLAUDE, TRACKER.
+## Open questions
+
+None. Q18–Q22 were decided on 2026-12-07 ("use the defaults"); see the Resolved table.
+
+## Integration support (Corsair)
+
+| App | Corsair plugin | Status | Notes / fallback |
+|---|---|---|---|
+| Gmail | `@corsair-dev/gmail` 0.1.14 | Supported | Realtime needs Google Cloud Pub/Sub topic (T8.1) |
+| Google Calendar | `@corsair-dev/googlecalendar` 0.1.11 | Supported | Meet links via `conferenceData.createRequest` |
+| Google Meet | `@corsair-dev/googlemeet` 0.1.3 | **Package verified** (peer corsair ≥ 0.1.120); endpoints exercised in Phase 6; not in public catalog | Fallback: Meet links via Calendar `conferenceData` (already planned); records/transcripts dropped only if plugin fails — will ask first |
+| Google Drive | `@corsair-dev/googledrive` 0.1.10 | Supported | |
+| Google Sheets | `@corsair-dev/googlesheets` 0.1.11 | Supported | |
+| Google Docs | `@corsair-dev/googledocs` 0.1.7 | **Package verified** (peer corsair ≥ 0.2.13); endpoints exercised in Phase 6; not in public catalog | Fallback: list/read Docs via Drive plugin (mimeType filter + export); create via Corsair custom plugin generator |
+| Slack | `@corsair-dev/slack` 0.1.14 | Supported | |
+| GitHub | `@corsair-dev/github` 0.1.24 | Supported | |
+| Jira | `@corsair-dev/jira` 0.1.9 | Supported | |
+
+## Step 0 — Planning
+
+| ID | Task | Status | AC | Notes |
+|---|---|---|---|---|
+| T0.1 | Read Corsair docs (integrations, webhooks, search, MCP, caching) | Done | Findings in MEMORY | Plus inspected npm packages directly |
+| T0.2 | Read Clerk docs (Next SDK, custom flows, Google, JWT templates, backend verify) | Done | | `verifyToken` has no `iss` option → own check |
+| T0.3 | Read TanStack Router, EvilCharts, Iconoir, Drizzle, pgvector docs | Done | | Recharts 3 conflict; router CLI for Turbopack |
+| T0.4 | Read `trpc-monorepo` starter fully | Done | Audit in ARCHITECTURE §14c, facts in MEMORY | Re-read 2026-12-07: starter does typecheck (Rev 2 note was wrong); resizable.tsx was incompatible with v4 (fixed) |
+| T0.5 | Create PRD, ARCHITECTURE, DESIGN, SECURITY, MEMORY, RULES (+CLAUDE.md), TRACKER | Done | Files exist, cover every requirement | |
+| T0.6 | User review of planning files | Done (rev 2) | Answers to Q1–Q13 applied | |
+| T0.7 | Answers to Q14–Q17 | Done | Answers recorded | Defaults accepted 2026-12-07 |
+| T0.8 | Step A sync: docs vs 2026-12-07 brief, version matrix refresh, Corsair 0.2 re-verification | Done | Contradictions fixed in docs; MEMORY matrix dated 2026-12-07; Q18–Q22 raised | Phase 1 starts on your "go" |
+
+## Phase 1 — Foundation
+
+| ID | Task | Status | AC | Notes |
+|---|---|---|---|---|
+| T1.1 | Starter cleanup: rename Streamyst / "Stream in Style" / "Media Forwarding" → OneDesk, tsup `noExternal` → `/^@repo\//` (no "Chai Forms" string exists) | **Done** | `grep -ri "streamyst\|teachyst\|stream in style\|media forwarding"` returns nothing; `node apps/api/dist/index.js` starts | Q1; tsup bundles all deps (`noExternal: [/^@repo\//, /.*/]`, `pg-native` external) because pnpm's isolated layout can't resolve workspace deps from apps/api/dist; dist starts and serves /health + /trpc |
+| T1.2 | Remove custom Google OAuth (`clients/google-oauth.ts`, `getAuthenticationMethods`, supported-providers) | **Done** | No references remain; typecheck passes | Google OAuth client/env/model/route removed; `clients/clerk.ts` added (keeps the `clients/` folder; networkless `verifyClerkSessionToken`); services env now Clerk + WEB_URL; `auth` router empty until T1.22 |
+| T1.3 | Fix `setup.sh`; add `.env.example` with every variable in ARCHITECTURE §16 | **Done** | Fresh clone → `./setup.sh` → `pnpm dev` works | `setup.sh` is bash: on Windows run it from Git Bash or WSL (docs/SETUP.md); `.env.example` lists every §22 variable grouped by phase; `setup.sh`: .env (+ generated ENCRYPTION_KEY), absolute symlinks (Windows fallback copy), docker compose --wait or `--no-docker` (db:init), migrate, seed; verified on a fresh clone |
+| T1.4 | API env: `NODE_ENV` accepts development/test/production; zod-validated env in every `env.ts` | **Done** | Boot fails fast with clear message on missing var | api, logger and services env parsers throw a readable error naming each bad variable; NODE_ENV = development|test|production everywhere; api env adds WEB_URL, SCALAR_DOCS_ENABLED (dev on / prod off), TRUST_PROXY; logger default level per env (debug/error/info); Vitest in node packages; 6 env tests |
+| T1.5 | Upgrade every dependency to the newest compatible version per MEMORY dependency matrix (TS 6.0.3, ESLint 9.39.5, zod-openapi 5.4.6, Node 26.14.0, pnpm 12.26.0…); Recharts 3 + migrate `chart.tsx`; fix `resizable.tsx` for react-resizable-panels v4; `@trpc/react-query` → `@trpc/tanstack-react-query` | **Done** | `pnpm check-types` (6/6), `pnpm lint`, api + web builds green; api smoke test (`/health`, `/trpc`, `/api`, `/openapi.json`, `/docs`) 200; no peer warnings | D8, D27, D28. Also: TS 6 tsconfig fixes, api ESLint config, react-hooks 7 fixes, `packages/database` scripts on dotenv 18's own CLI (bin clash), Next agent files disabled. `pnpm dev` smoke-tested (api `/health`, web renders "healthy", Drizzle Studio starts) |
+| T1.5b | Replace sonner with react-hot-toast: remove `components/ui/sonner.tsx` + dependency, add `<Toaster>` and `lib/notify.ts` (success/error/undo/promise) | **Done** | `grep -r sonner` empty; undo toast works | D23; toaster in `components/ui/toaster.tsx` (replaces shadcn sonner.tsx): bottom-right, palette tokens, max 3 visible; `lib/notify.ts` (success/error/undo/promise/dismiss); Vitest + jsdom set up for web; 3 tests incl. Undo runs once and the 3-toast limit (verified the test fails without the limiter) |
+| T1.6 | Manrope via `next/font`, map `--font-sans`, remove Geist; weight scale utilities | **Done** | All text renders in Manrope; DESIGN §3 scale available | Manrope variable 200-800 self-hosted via next/font/local (@fontsource-variable/manrope 5.3.2, OFL) - Latin preloaded, Latin Extended on demand (rupee); --font-sans; DESIGN §3 scale as utilities (text-display responsive, h1-h3, button, label, body default, meta, lead); Geist removed (unblocked the build) |
+| T1.7 | Iconoir: install, `IconoirProvider`, replace lucide in `components/ui/*`, remove `lucide-react` | **Done** | `lucide-react` absent from all package.json + lockfile; UI unchanged visually | iconoir-react 7.12.2; 18 shadcn components swapped; IconoirProvider strokeWidth 1.6, 1.25em; lucide-react removed; spinner is a plain ring; components.json left as lucide (CLI has no Iconoir mapping, typecheck forces the swap) |
+| T1.8 | Design tokens: OneDesk palette in `:root`/`.dark` (DESIGN §2) incl. `--chart-*`, sidebar, `--primary-strong`, `--secondary-text`; ThemeProvider default `system`; remove hard-coded `dark` class; theme toggle | **Done** | Light/dark/system work; automated contrast test passes all DESIGN §2.2 pairs | D24, Q16; lib/theme/tokens.ts (data) + globals.css (--od-* raw, shadcn mapping on :root,.dark) incl. chart, sidebar, primary-strong, brand, secondary-text, destructive-foreground, scrim; system default; ThemeToggle on landing + auth pages; contrast.test.ts: 25 pairs per theme + CSS matches tokens + no hard-coded colours; 5 DESIGN values adjusted to pass (D59); cn() fixed for type-scale classes; checked in Chrome: both themes, no hydration warnings |
+| T1.9 | Express hardening: helmet, CORS (WEB_URL only, Authorization header), body limits, `trust proxy`, `x-powered-by` off; Scalar/OpenAPI only when `SCALAR_DOCS_ENABLED` (admin-only in prod) | **Done** | Disallowed origin rejected; headers present; `/docs` 404 in prod by default | D20; helmet (CSP default-src 'none'; relaxed CSP only on /docs), CORS = WEB_URL only via origin check, credentials off, 1 MB JSON, trust proxy (TRUST_PROXY), x-powered-by off, request ids, path-only access log, JSON 404/500 without stacks, listen-error message, graceful SIGTERM/SIGINT (verified exit 0); Scalar on in dev, 404 in prod (admin `docsAccess` hook wired in T1.24); 12 tests |
+| T1.10 | Rate limiter middleware (per-user/IP, route groups per SECURITY §7) | **Done** | Exceeding limit → 429 + friendly message | per-IP (Express: webhook + IP safety net) and per-user group limiters (tRPC, wired in T1.24); MemoryStore dev/test, Postgres store prod (`rate_limit_hits` UNLOGGED, migrations 0003/0004); friendly 429 + RateLimit headers; 6 store/limiter tests |
+| T1.11 | DB base: docker `pgvector/pgvector:pg17`, roles init script, extensions migration (vector, citext, pgcrypto), `set_updated_at()` trigger, enums | **Done** | `db:migrate` on empty DB succeeds; `\dx` shows vector ≥ 0.8 | `pgvector/pgvector:pg17` + healthcheck + init mount; `init/01-roles-and-extensions.sql` (4 roles, vector/citext/pgcrypto); `db:init` for non-docker setups; enums created with their modules (ARCHITECTURE §12.0); verified pgvector 0.8.1 locally |
+| T1.12 | Models: `users` (clerk_id, email, plan, role, webhook_token; no password cols), `user_settings`, Corsair tables + indexes, `webhook_events`, `history_log` base | **Done** | Constraints/indexes match ARCHITECTURE §12 | users (no password cols, opaque webhook_token), user_settings, history_log, webhook_events, quotes, 5 corsair_* tables (0.2 schema + our indexes); baseline migration replaces 0000_dusty_morg |
+| T1.13 | Pool config + graceful shutdown in `packages/database/index.ts`; separate pools (user/system/corsair) | **Done** | SIGTERM drains and closes pools | user/system pools + lazy corsair pool; max/idle/connect/statement_timeout/application_name from env; idle-error logging; idempotent `closeDatabase()` (signal wiring in api: T1.9) |
+| T1.14 | RLS policies + FORCE + `withUserTx` helper (`set_config` tx-local) | **Done** | RLS test passes | D5; ENABLE+FORCE RLS + app_user policies via `app_current_user_id()`; `withUserTx`/`withSystemTx` in services/utils/db-context.ts; 11 database tests (RLS matrix, cross-user write blocked, pooled-session leak, plan/role column guard) + 5 withUserTx tests |
+| T1.15 | Scripts: `db:migrate`, `db:check` (check + no-diff), `db:seed` | **Done** | CI fails on schema drift | `db:check` = drizzle-kit check + generate-into-copy (no DB needed; verified it fails on real drift); `db:seed` idempotent (18 public-domain quotes from seed/quotes.json); root scripts via turbo |
+| T1.16 | `packages/services/utils`: crypto (AES-256-GCM+AAD+versions), pagination, dates, redact, errors | **Done** | Unit tests incl. rotation | errors (AppError + 10 subclasses with plain-language userMessage), crypto (AES-256-GCM, AAD, keyring + rotation), keyring from env, pagination (opaque cursors), dates (tz, local day, DST-safe, greeting periods), redact re-export; 16 unit tests |
+| T1.17 | Logger redaction config | **Done** | Test: tokens/keys/bodies never appear in output | redaction format runs first on every line: sensitive keys at any depth + secret patterns (JWT, Bearer, sk_/sk-/ck_/whsec_/rzp_/AIza, private keys, DB URL passwords), errors/stacks, cycles; 4 tests |
+| T1.18 | Clerk setup in Next: provider, middleware protecting `/app(.*)`, env | **Done** | Visiting `/app` signed out → `/sign-in` | @clerk/nextjs 7.12.2: ClerkProvider (our sign-in/up URLs), Next 16 proxy.ts with clerkMiddleware path check for /app (createRouteMatcher is deprecated) + (app) layout server check; web env validates Clerk keys; verified: signed-out /app/* → 307 /sign-in?redirect_url=… (production-format key; dev instances bounce once via Clerk for the dev-browser cookie) |
+| T1.19 | Custom **sign-up**: email/password form, password rules + strength meter, show/hide, OTP verify (`input-otp`), Continue with Google | **Done** | New user can sign up both ways; errors plain-language | Custom sign-up on Clerk's signal API (useSignUp): first/last name, email, password with show/hide + strength meter (announced) + rules, email code (input-otp, resend cooldown), Continue with Google (signUp.sso), clerk-captcha slot, plain errors; tests; LIVE CHECK PENDING: run once against your Clerk dev instance (no Clerk keys in the build workspace) |
+| T1.20 | Custom **sign-in**: email/password, Continue with Google, SSO callback route, lockout/rate-limit errors, loading/disabled states | **Done** | Wrong password, lockout, unverified email all handled | Custom sign-in (useSignIn): email/password, Google (signIn.sso → /sign-in/sso-callback with HandleSSOCallback), new-device (client trust) and two-step codes (email/phone/TOTP), lockout + rate-limit messages, loading/disabled states, /sign-in/continue for Google users missing a name, /sign-in/tasks for pending session tasks, safe redirect_url; tests; LIVE CHECK PENDING: run once against your Clerk dev instance (no Clerk keys in the build workspace) |
+| T1.21 | Forgot/reset password flow (code + new password) | **Done** | Reset works end-to-end | /sign-in/reset-password: email → code → new password (strength meter, sign out other devices on by default) → finalize; tests; LIVE CHECK PENDING: run once against your Clerk dev instance (no Clerk keys in the build workspace) |
+| T1.22 | `auth` module: `me`, `sessions`, `revokeSession`; sign-out | **Done** | Session list shows devices; revoke works | Backend done: auth.me, auth.sessions, auth.revokeSession (refuses current session; other users' sessions look missing; history session_revoked). Sign-out button + sessions UI with T1.29/settings; 2026-12-09: Settings → 'Where you're signed in' (components/auth/signed-in-devices.tsx, hooks/api/auth.ts): devices from auth.sessions (this device first, place, last active), Sign out per device and 'Sign out all other devices' after a confirm dialog, this device signs out via Clerk, plain-words errors incl. rate limit; tests |
+| T1.23 | JWT verification in `context.ts` (verifyToken + iss/azp/aud), ctx `{userId, clerkId, sessionId}`, lazy upsert | **Done** | JWT test suite (SECURITY §12) passes | Context carries only the bearer token; protectedProcedure verifies lazily (shape, RS256, Clerk session-token category, signature, exp/nbf, azp, iss, sub, sid) then resolves users.id as app_system (D45, D49, D50); Clerk's thrown errors mapped to 401; 17 JWT tests |
+| T1.24 | `protectedProcedure` + rate-limited procedure; all routes except health protected | **Done** | Test asserts no stray `publicProcedure` | protectedProcedure (default per-user limit), rateLimitedProcedure(...groups), adminProcedure; unauth matrix over every non-health procedure × 4 bad tokens; tests: no publicProcedure outside health, no user/tenant id in any input schema; admin-only prod docs (D51) |
+| T1.25 | Client token handling: Bearer in `create-client.ts`; retry once on 401 with fresh token; then sign-in redirect | **Done** | Expired token transparently refreshed | Bearer header on every tRPC call (Clerk getToken); authRetryLink retries once with getToken({skipCache:true}) on UNAUTHORIZED, second 401 → signOut + /sign-in?redirect_url=current path; server components use auth().getToken(); tests with the real HTTP link |
+| T1.26 | Clerk webhooks (`user.created/updated/deleted`) with Svix + idempotency | **Done** | Signature tests pass; user row synced | POST /webhooks/clerk (express.raw before json, 1 MB) → WebhooksService: Svix verify, idempotency row, failed events re-claimed on retry; user.created/updated/deleted + session.created (login history); tests: bad/edited/stale/missing signatures, replay, ignored types, failure→retry, exact-bytes over HTTP |
+| T1.27 | Account deletion (DB cascade + Corsair rows + Clerk delete) | **Done** | Cascade test passes; no orphan rows | UserService.deleteAccount: one app_system tx deletes Corsair permissions/events/entities/accounts then users (rest cascades), Clerk delete after commit (failure logged, data stays gone); user.deleteAccount needs the exact words; tests: cascade, other user untouched, Clerk failure, idempotent webhook delete. UI lands with settings |
+| T1.28 | Routing shell: Next route groups `(landing)`, `(auth)`, `(app)/app/[[...slug]]`; TanStack Router (basepath `/app`, CLI generation, auth `beforeLoad`, typed routes, loaders, `preload="intent"`) | **Done** | Deep links to every `/app/*` route load directly; no route conflicts | D7; (landing)/(auth)/(app) groups; app/[[...slug]] → app-entry (ssr:false) → router/app-root; TanStack Router 1.171 basepath /app, tsr CLI (tsr.config.json, watcher in pnpm dev), root beforeLoad guard, typed params/search (zod), settings loader (auth.me), preload intent, not-found/error/pending states, 13 routes with phase placeholders, hooks/api/health.ts; 19 router tests |
+| T1.28b | Dashboard shell at `/app` (index route): greeting card with time-zone greeting + daily quote, widget placeholders wired to `dashboard.summary` (empty states until Gmail/Calendar connect); `users.last_seen_at` touch | **Done** | Greeting changes with local time; quote changes daily; no hard-coded values | D26, Q17; services/dashboard (summary: greeting period from user_settings.timezone, first name, deterministic daily quote, AI actions 7 d, lastSeenAt, gmail/calendar parts not connected until P3/P4) + dashboard.summary route; user.syncTimeZone (browser zone, D64); web: greeting card (orange frame, live date/time in zone, quote, last updated), KPI row, Missed/Incoming/Upcoming with Connect empty states and Join ≤10 min, skeleton, usePresence (last_seen_at), tests; 2026-12-08 redesign per reference B (your request): palette v2 (greys/orange/violet, both themes, 35 contrast pairs), KPI cards with dot sparklines + change vs last week, Your activity dot-matrix chart (history_log per local day by you/assistant, Week/Month), sortable Incoming mail table, Meetings/Missed side cards; friendly 'couldn't reach the server' error with a dev hint |
+| T1.29 | App layout: shadcn sidebar (collapsible, mobile sheet), top bar, compose button, account menu, skip link | **Done** | Keyboard + mobile usable | built with the reference-B redesign: components/app (app-layout, app-sidebar, user-menu, nav, brand-mark); shadcn Sidebar collapsible to icons + rail, mobile sheet; skip link to #main; sticky top bar (Search, Write); Google account card, Connected apps group, user card (plan, theme, Settings, Log out via Clerk); aria-current + tooltips; tests |
+| T1.30 | React Query defaults per ARCHITECTURE §6 (remove `staleTime: Infinity`) | **Done** | Defaults documented in code | lib/query-client.ts: 30 s / 10 min, refetchOnWindowFocus, retry 1 and never on 4xx, mutations never retry; QUERY_TIMES per ARCHITECTURE §6; staleTime Infinity removed; tests |
+| T1.31 | Tests: JWT, isolation harness (router matrix scaffold), RLS, cascade, encryption, webhook signature | **Done** | All green in CI | Done so far: JWT suite, router unauth matrix + guards, RLS, cascade, encryption, webhook signature, rate limits. Left: web tests for auth pages and the bearer client; 2026-12-09: added auth hand-off tests (Google callback, finishing a Google sign-up, Clerk session tasks; redirect_url kept and never off-site), signed-in devices, formatAgo; harness renders the Toaster. Totals: web 222, services 82, trpc 40, api 22, database 11, logger 6 |
+| T1.32 | CI: typecheck, lint, test (Postgres service), db:check, build, RULES/CLAUDE mirror check, bundle-secret check | **In progress** | Pipeline green | 2026-12-09: .github/workflows/ci.yml (Node 26, pnpm from packageManager, pgvector/pg17 service): RULES/CLAUDE mirror, format:check, check-types, lint, db:check, test, build with placeholder Clerk values, bundle scan for secret values (canary key, sk_/whsec_/PEM shapes). Every step run locally and green; repo formatted once with Prettier (style commit). Done once the first GitHub run is green |
+
+## Phase 2 — Integrations + Corsair (Gmail & Calendar first)
+
+| ID | Task | Status | AC | Notes |
+|---|---|---|---|---|
+| T2.1 | `clients/corsair.ts`: `createCorsair({ multiTenancy, database: corsairPool, kek, hub, permissions })`, Gmail + Calendar plugins | **Done** | `corsair.withTenant(userId)` works; versions pinned | corsair 0.2.63 facts in MEMORY; Q20–Q22 settle `encryptDataAtRest`, `tunnel`, `oauthMode`; 2026-12-11: packages/services/clients/corsair.ts (only importer of corsair/@corsair-dev/*), corsair 0.2.69 + gmail 0.1.16 + googlecalendar 0.1.11 pinned (D76); multiTenancy, app_corsair pool, encryptDataAtRest, permissions strict + async 15m deny, hub tunnel off, workflows off, redirectURL = web return page (D75); narrow CorsairGateway; optional env (all three or none); real-client test against the test DB |
+| T2.2 | Mount Hub delivery at `/api/corsair` (after `express.json()`); block public management subpaths | **Done** | Dashboard dot green; `GET /api/corsair/tenants` → 404 | D6; 2026-12-11: apps/api/src/corsair.ts at /api/corsair before /api: POST on the base path only, express.raw (Corsair checks the Hub HMAC over exact bytes, D77), every other path 404 (management routes have no auth), 503 without keys; tests incl. real Corsair refusing a forged delivery |
+| T2.3 | `integrations` module: model (`connected_accounts`), service (createConnectLink with allowlisted `returnTo`, status, disconnect via `manage.disconnect`, reconnect), route, hooks | **Done** | Status reflects Corsair `connectionStatus`; disallowed `returnTo` rejected | Q18 (`GET /integrations/return`); 2026-12-11: connected_accounts (+ provider, integration_status enums, RLS, app_user no DELETE), IntegrationsService (overview with reconcile against Corsair, createConnectLink with allowlisted returnTo + https-only connect URL, finishConnect, disconnect), integrations.* routes (sensitive limit on connect/disconnect), dashboard reads real status. Return via the web page /app/integrations/return (D75, replaces the Q18 API route) |
+| T2.4 | Integrations tab UI: app cards, step-by-step guide per app (plain language), progress state, status chips, connect/disconnect/reconnect, Undo-free confirm on disconnect | **Done** | Non-technical walkthrough test passes | 2026-12-11: /app/integrations: Ready to connect (Gmail, Calendar) + Coming soon (7 apps), status chips with words + icons, 3-step guide in a sheet (what OneDesk will do / allow at Google / come back), Disconnect with confirm + link to Google's connections page, return page, sidebar shows the Gmail address and connected apps; tests + Chrome check (light, dark, phone). Live connect waits for your Corsair keys |
+| T2.5 | Corsair error mapping: `AuthMissingError`/`ReconnectRequiredError` → `needs_reconnect` + banners | **Done** | Revoking access in Google shows "Reconnect Gmail" | 2026-12-11: lost access → needs_reconnect (Corsair can't tell never-connected from lost; our row remembers, D78), banner across the app with Reconnect that returns to the same page, card message; translateCorsairError maps AuthMissing/ReconnectRequired for the Gmail/Calendar services. Live Google revoke check waits for your keys |
+| T2.6 | Backfill jobs on connect (Gmail 90 d / 2k msgs; Calendar −30/+180 d) | **In progress** | Inbox populated after connect without blocking UI | Q6; Moved to Phase 3/4 (D79): needs the emails / calendar_events tables and the job runner, which arrive with the Gmail and Calendar modules; 2026-12-14: Gmail part done: connecting Gmail queues a `gmail-import` job (pg-boss in the API, one per person); it copies the last 90 days / 2,000 messages, and the inbox says 'Bringing in your mail…' meanwhile. Calendar part comes with Phase 4 |
+| T2.7 | History entries: integration_connected / disconnected | **Done** | Appear in history | 2026-12-11: history integration_connected (once, on the transition) / integration_disconnected (only if it was connected), in the same transaction |
+| T2.8 | Onboarding checklist component | **Done** | Reflects real progress | 2026-12-11: 'Get set up' card on the home page from real progress (account, Gmail, Calendar), links to Connect apps, hidden when done or dismissed (user_settings.onboarding.checklistDismissed via user.dismissChecklist, every device). KPI cards say 'Shows up once your mail syncs' instead of fake zeros |
+
+## Phase 3 — Gmail
+
+| ID | Task | Status | AC | Notes |
+|---|---|---|---|---|
+| T3.1 | Models `emails`, `email_priority` + indexes; projection from Corsair entities/API responses | **Done** | Upsert idempotent on (user_id, external_id) | 2026-12-14: models/gmail.ts (emails with generated search_tsv, email_priority), migrations 0007 (generated) + 0008 (triggers, grants, FORCE RLS); upsert on (user_id, external_id); parse.ts turns Gmail messages into rows (plain text only, HTML converted, drafts skipped); RLS tests |
+| T3.2 | Service: list (cursor), getThread, send, reply, replyAll, forward, drafts CRUD, archive/unarchive, trash/restore, labels list/create/apply/remove, read/unread, star | **In progress** | Each mutates Gmail via Corsair + projection + history in one tx | 2026-12-14: 3A done: list (cursor, views, one row per conversation), thread, labels, sync, archive/unarchive, trash/restore, read/unread, star, add/remove label (Gmail first, then row + history in one tx). 3B: send, reply, reply all, forward, drafts, label create |
+| T3.3 | Undo-send window via `scheduled_actions` | Todo | Undo within window prevents send | Phase 3B |
+| T3.4 | Inbox UI: virtualised list, priority tabs, rows, hover quick actions, skeletons, empty states | **Done** | 5k rows scroll smoothly | 2026-12-14: /app/inbox: virtualised list (@tanstack/react-virtual, only visible rows in the page), tabs All/Unread/Urgent/Important/Starred + folder menu (Inbox, Sent, Archive, Trash), hover/focus quick actions, keyboard (j/k, e, #, s, Shift+U/I), skeleton, empty / not connected / importing states; checked in Chrome (light, dark, phone) |
+| T3.5 | Thread view + sticky actions; prefetch on hover/focus | **Done** | Opening a hovered thread is instant | 2026-12-14: /app/inbox/$threadId: messages oldest → newest with the newest open, sticky actions, labels menu, attachments listed, saved-copy notice when Gmail is unreachable; prefetch on hover/focus; opening marks read quietly (no history) |
+| T3.6 | Compose (drawer/panel), preview & send, recipients chips, attachments | Todo | Preview before send always; attachment arrives intact | `messages.send` takes `raw` MIME → build MIME in `utils/mime.ts` (verified); Phase 3B |
+| T3.7 | Optimistic updates + Undo toasts for archive/label/trash/read/star | **Done** | Rollback on failure | 2026-12-14: one useMailAction hook: changes every cached list and the open thread at once, rolls back with a plain message if Gmail refuses, Undo toast runs the opposite action |
+| T3.8 | Basic search box → routes to `/app/search` | **Done** | | full search in Phase 8; 2026-12-14: search box above the list → /app/search?q= (full search Phase 8) |
+| T3.9 | Tests: send email + history tx, isolation for gmail router | **In progress** | Green | 2026-12-14: isolation for the gmail router (another person never sees or changes your mail) and service tests done; send + history test comes with 3B |
+
+## Phase 4 — Calendar
+
+| ID | Task | Status | AC | Notes |
+|---|---|---|---|---|
+| T4.1 | Model `calendar_events` + projection | Todo | CHECK end ≥ start | |
+| T4.2 | Service: range list, create/update/delete, attendees + `sendUpdates`, Meet link via `conferenceData` | Todo | Meet link appears in event + invite email received | |
+| T4.3 | 7-day view (default) with current-time line, all-day row | Todo | Default view = week | |
+| T4.4 | Month view + toggle; persisted in `user_settings` | Todo | Preference survives reload | |
+| T4.5 | Quick-create popover + full event sheet; invite flow; "Add Google Meet link" switch | Todo | ≤ 4 clicks to create with Meet + invite | |
+| T4.6 | Prefetch adjacent ranges; optimistic create/move | Todo | | |
+| T4.7 | History + undo for event create/update/delete | Todo | | |
+| T4.8 | Tests: isolation, create with Meet | Todo | | |
+
+## Phase 5 — AI
+
+| ID | Task | Status | AC | Notes |
+|---|---|---|---|---|
+| T5.1 | `clients/openai.ts`, `clients/gemini.ts`, common `LlmClient`; model allowlist; verify current cheap model IDs/deprecations | Todo | Heavy models rejected | D10 |
+| T5.2 | Priority classifier job + `email_priority`; badges + filters in inbox; user override | Todo | New mail classified < 10 s after arrival | Q13 |
+| T5.3 | "Your AI key" page per reference UI: tabs OpenAI / Google Gemini / Anthropic (Claude), Check key, Save, Remove, provider help from `ai.providers`; encrypted, last4 only; Pro gating for Gemini/Claude | Todo | Free user cannot add Gemini/Claude; key never returned; Save disabled until Check passes | D25, Q15 |
+| T5.3b | Key resolution + usage metering: own key → Pro app key (daily caps) → friendly "add key / upgrade" state | Todo | Free user without key never hits app key; caps enforced | D21 |
+| T5.4 | Agent tool layer (per Q4 decision) over `corsair.withTenant(userId)` | Todo | Tenant cannot be chosen by model | Q4; implementation per Q19 (core `buildCorsairTools`) |
+| T5.5 | Agent loop + sessions/messages; Corsair `require_approval` → preview cards → approve/deny → `executePermission` | Todo | The example prompt (invite + email) produces 2 previews and executes on approve | |
+| T5.6 | Follow-up limiter (default 2, CHECK ≤ 3) + confirmation dialog after Approve | Todo | Test: model forced to act after 2 questions; nothing sends without dialog confirm | D18 |
+| T5.7 | `/app/ai` UI: chat, preview cards (edit/cancel), streaming text | Todo | | |
+| T5.8 | In-chat History panel (recent sessions + AI actions, reopen, "View full history") | Todo | Reads `history` module | |
+| T5.9 | Prompt-injection hardening (data wrapping, recipient highlighting) | Todo | Red-team test emails don't trigger unconfirmed actions | |
+| T5.10 | AI rate limits + per-user daily caps | Todo | | |
+
+## Phase 6 — Remaining integrations (one module each)
+
+| ID | Task | Status | AC | Notes |
+|---|---|---|---|---|
+| T6.1 | `drive`: list recent, search, open; agent tools | Todo | | |
+| T6.2 | `sheets`: list, read range, append row (confirm); agent tools | Todo | | |
+| T6.3 | `docs`: verify plugin; list/search, read text, create from markdown; agent tools | Todo | | Fallback in table above |
+| T6.4 | `meet`: verify plugin; create space, recent conference records; agent tools | Todo | | Fallback in table above |
+| T6.5 | `slack`: channels, recent messages, post (confirm); agent tools | Todo | | |
+| T6.6 | `github`: my issues/PRs, create issue (confirm); agent tools | Todo | | |
+| T6.7 | `jira`: my issues, create/transition (confirm); agent tools | Todo | | |
+| T6.8 | Integration guides + cards for all six; isolation tests per router | Todo | | |
+
+## Phase 7 — History, feature requests, settings, shortcuts
+
+| ID | Task | Status | AC | Notes |
+|---|---|---|---|---|
+| T7.1 | `history` module: list (filters type/date, cursor), detail, stats, undo | Todo | Undo works for supported actions | |
+| T7.2 | `/app/history` UI + EvilCharts activity graph (per day/type, palette chart tokens + patterns) | Todo | Chart accessible (text alt) | |
+| T7.3 | `feature-requests`: create (optimistic + toast), list by votes, upvote/unvote (tx with count), status chips; admin status change | Todo | Double-vote impossible (unique) | |
+| T7.4 | Feature requests survive account deletion anonymised (`user_id` SET NULL, shown as "Former user"); votes cascade + count recomputed | Todo | Test passes | D19 |
+| T7.5 | `settings` module + page (appearance, calendar, email undo-send, assistant & keys, shortcuts, account) | Todo | | Time zone: a manual choice must stop the browser auto-sync (D64). |
+| T7.5b | Billing module: `plan_limits`, `ai_usage`, `subscriptions`, `payments`; Razorpay Subscriptions create/cancel; Checkout UI; `/webhooks/razorpay` with HMAC + idempotency; billing page | Todo | Test-mode purchase flips plan only via webhook; signature tests pass | D22, Q14 |
+| T7.5c | Dashboard widgets live: Missed / Incoming mail / Upcoming meetings + stats; `⌘J` Overview palette with server-side search | Todo | All widgets from API; palette opens anywhere | D26 |
+| T7.6 | Shortcut registry, `?` overlay (kbd), command palette (command), per DESIGN §9 | Todo | All listed shortcuts work; disabled in inputs | |
+
+## Phase 8 — Realtime, advanced search, vector search
+
+| ID | Task | Status | AC | Notes |
+|---|---|---|---|---|
+| T8.1 | Gmail Pub/Sub setup doc + `gmailSubscribe`; Calendar push; watch renewal job | Todo | New email appears < 5 s | GCP needed |
+| T8.2 | `webhooks` module: opaque token routing, idempotency, `processWebhook`, after-hooks → projections | Todo | Duplicate events skipped | |
+| T8.3 | Browser realtime (per Q7) → query invalidation | Todo | No polling in client | Q7 |
+| T8.4 | Reconciliation on app open / reconnect (per Q5) | Todo | | Q5 |
+| T8.5 | ngrok setup + README section | Todo | New dev can test webhooks in 10 min | |
+| T8.6 | `search`: friendly filters UI (From, date range, attachment, label, unread) → Gmail `q` compiler (tested) | Todo | Users never type operators | |
+| T8.7 | Embeddings job (emails + events), HNSW index, `iterative_scan` | Todo | | |
+| T8.8 | Hybrid search (FTS + vector + remote), RRF merge, < 1 s p95 on 50k emails benchmark | Todo | Benchmark recorded in MEMORY | |
+
+## Phase 9 — Public pages, polish, QA, security review
+
+| ID | Task | Status | AC | Notes |
+|---|---|---|---|---|
+| T9.1 | Home: navbar (How it works, Sign in, Get started, theme toggle), animated hero/demo loop, scroll sections with screenshots, CTA | Todo | Lighthouse perf ≥ 90 | |
+| T9.2 | How it works: animated 5-step flow, animated data-flow diagram, 3 EvilCharts ("Illustrative demo data"), real screenshots | Todo | Reduced-motion variant works | |
+| T9.3 | Capture real UI screenshots (light + dark) | Todo | | |
+| T9.4 | Accessibility pass (axe on every route, keyboard walkthrough, contrast) | Todo | 0 serious/critical axe issues | |
+| T9.5 | Responsive pass (360 px → desktop) | Todo | | |
+| T9.6 | Performance pass (NFR table in PRD) | Todo | Targets met or documented | |
+| T9.7 | Full test pass + E2E (Playwright) for critical flows | Todo | | |
+| T9.8 | Security review against SECURITY.md checklist, incl. mobile-readiness checks (SECURITY §13, ARCHITECTURE §17) | Todo | Every box ticked or tracked | |
+| T9.9 | Docs final update (README, ARCHITECTURE, MEMORY) | Todo | | |
+
+## Blocked / to verify
+
+| Item | Reason | Proposed fallback |
+|---|---|---|
+| Binary assets | `apps/web/app/favicon.ico` was not in the shared dump | Copy from the original repo (docs/SETUP.md step 3, optional). Fonts resolved: Manrope is committed (T1.6) |
+| Google Docs plugin | Not in Corsair public catalog (package 0.1.7 verified, corsair 0.2 compatible) | Drive-based read + custom Corsair plugin for writes |
+| Google Meet plugin | Not in Corsair public catalog (package 0.1.3 verified) | Meet links via Calendar `conferenceData` |
+| Corsair connect return URL | Project-wide only | Done (D75): the Hub returns to the web page `/app/integrations/return`, which asks the API (signed in) for the stored, allowlisted `returnTo` |
+| Corsair upgrade | Pinned 0.2.69 (D76); 0.2.9x adds `disconnect({ revoke: true })` | Re-check and upgrade once a release is a few days old; then revoke Google's grant on disconnect |
+| Production Google OAuth mode | `managed` (Corsair's app) vs `byo` (our app + Google verification) | Decide before launch (Q22); start verification early if `byo` |
+| Gmail OAuth verification | Restricted scopes need Google review for production | Use test users in dev; start verification early |
+| Gmail live import | Built and tested against a fake Gmail; not yet run against a real mailbox | First run with your Corsair keys: connect Gmail, watch the inbox fill, archive and Undo once |
+| New mail without opening the inbox | The Gmail plugin has no history API; OneDesk syncs when the inbox opens or the window regains focus (at most once a minute) | Push updates via Gmail watch + Corsair webhooks with realtime (Phase 8) |

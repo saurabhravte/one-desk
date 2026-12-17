@@ -81,6 +81,10 @@ const Muted = ({ children }: { children: React.ReactNode }) => (
 export function StatCards({ summary }: { summary: DashboardSummary }) {
   const { stats, gmail, calendar, activity, localDate, lastSeenAt, timeZone } = summary;
   const anySource = gmail.connected || calendar.connected;
+  // Connected but not synced yet: counts arrive with the Inbox (Phase 3) and Calendar (Phase 4).
+  const mailReady = gmail.connected && stats.unread !== null;
+  const calendarReady = calendar.connected && stats.meetingsToday !== null;
+  const anyReady = mailReady || calendarReady;
   const ai = lastTwoWeeks(activity.days, localDate, (d) => d.assistant);
 
   return (
@@ -92,10 +96,14 @@ export function StatCards({ summary }: { summary: DashboardSummary }) {
         title="Unread mail"
         Icon={Mail}
         tone="primary"
-        value={gmail.connected ? stats.unread : null}
+        value={mailReady ? stats.unread : null}
         footer={
           <Muted>
-            {gmail.connected ? `${stats.urgent ?? 0} urgent` : "Connect Gmail to see it"}
+            {mailReady
+              ? `${stats.urgent ?? 0} urgent`
+              : gmail.connected
+                ? "Shows up once your mail syncs"
+                : "Connect Gmail to see it"}
           </Muted>
         }
         spark={null}
@@ -106,9 +114,15 @@ export function StatCards({ summary }: { summary: DashboardSummary }) {
         title="Meetings today"
         Icon={Calendar}
         tone="highlight"
-        value={calendar.connected ? stats.meetingsToday : null}
+        value={calendarReady ? stats.meetingsToday : null}
         footer={
-          <Muted>{calendar.connected ? "In your calendar" : "Connect Calendar to see them"}</Muted>
+          <Muted>
+            {calendarReady
+              ? "In your calendar"
+              : calendar.connected
+                ? "Shows up once your calendar syncs"
+                : "Connect Calendar to see them"}
+          </Muted>
         }
         spark={null}
         to={calendar.connected ? "/calendar" : "/integrations"}
@@ -118,14 +132,16 @@ export function StatCards({ summary }: { summary: DashboardSummary }) {
         title="Missed while away"
         Icon={Clock}
         tone="primary"
-        value={anySource ? stats.missedSinceAway : null}
+        value={anyReady ? stats.missedSinceAway : null}
         footer={
           <Muted>
             {!anySource
               ? "Connect an app to track this"
-              : lastSeenAt
-                ? `Since ${formatShortDateTime(lastSeenAt, timeZone)}`
-                : "Since your first visit"}
+              : !anyReady
+                ? "Shows up once your apps sync"
+                : lastSeenAt
+                  ? `Since ${formatShortDateTime(lastSeenAt, timeZone)}`
+                  : "Since your first visit"}
           </Muted>
         }
         spark={null}

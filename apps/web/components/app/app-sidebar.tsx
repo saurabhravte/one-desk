@@ -19,6 +19,9 @@ import {
   SidebarSeparator,
   SidebarTrigger,
 } from "~/components/ui/sidebar";
+import { APP_INFO } from "~/components/integrations/apps";
+import { STATUS_LABEL } from "~/components/integrations/status-chip";
+import { useIntegrations } from "~/hooks/api/integrations";
 import { BrandMark } from "./brand-mark";
 import { MAIN_NAV } from "./nav";
 import { UserMenu } from "./user-menu";
@@ -31,6 +34,13 @@ import { UserMenu } from "./user-menu";
 export function AppSidebar() {
   const matchRoute = useMatchRoute();
   const { signOut } = useClerk();
+  const integrations = useIntegrations();
+  const apps = integrations.data?.apps ?? [];
+  const gmail = apps.find((a) => a.provider === "gmail");
+  const connected = apps.filter((a) => a.status === "connected" || a.status === "needs_reconnect");
+  const googleTitle =
+    gmail?.status === "connected" && gmail.accountEmail ? gmail.accountEmail : "Google account";
+  const googleStatus = gmail ? STATUS_LABEL[gmail.status] : "Not connected";
 
   return (
     <Sidebar collapsible="icon" aria-label="Main">
@@ -45,7 +55,7 @@ export function AppSidebar() {
           </Link>
           <SidebarTrigger className="text-muted-foreground" />
         </div>
-        {/* Account switcher card: becomes a real switcher once Google is connected (Phase 2). */}
+        {/* Google account card: shows the connected Gmail address (T2.4). */}
         <SidebarMenu>
           <SidebarMenuItem>
             <SidebarMenuButton
@@ -59,8 +69,12 @@ export function AppSidebar() {
                   <Google aria-hidden />
                 </span>
                 <span className="flex min-w-0 flex-1 flex-col">
-                  <span className="text-label truncate">Google account</span>
-                  <span className="text-meta text-muted-foreground truncate">Not connected</span>
+                  <span className="text-label truncate">{googleTitle}</span>
+                  <span
+                    className={`text-meta truncate ${gmail?.status === "needs_reconnect" ? "text-destructive" : "text-muted-foreground"}`}
+                  >
+                    {googleStatus}
+                  </span>
                 </span>
                 <NavArrowDown aria-hidden className="text-muted-foreground" />
               </Link>
@@ -100,10 +114,35 @@ export function AppSidebar() {
             </Link>
           </SidebarGroupAction>
           <SidebarGroupContent>
-            {/* Lists Gmail, Calendar, … once connected (Phase 2). */}
-            <p className="text-meta text-muted-foreground px-2 py-1 group-data-[collapsible=icon]:hidden">
-              Nothing connected yet.
-            </p>
+            {connected.length > 0 ? (
+              <SidebarMenu aria-label="Connected apps">
+                {connected.map((app) => {
+                  const { Icon } = APP_INFO[app.provider];
+                  const to = app.provider === "gmail" ? "/inbox" : "/calendar";
+                  const label =
+                    app.status === "needs_reconnect"
+                      ? `${app.name} (needs reconnecting)`
+                      : app.name;
+                  return (
+                    <SidebarMenuItem key={app.provider}>
+                      <SidebarMenuButton asChild tooltip={label}>
+                        <Link to={app.status === "needs_reconnect" ? "/integrations" : to}>
+                          <Icon aria-hidden />
+                          <span className="truncate">{app.name}</span>
+                          {app.status === "needs_reconnect" ? (
+                            <span className="text-meta text-destructive ml-auto">Reconnect</span>
+                          ) : null}
+                        </Link>
+                      </SidebarMenuButton>
+                    </SidebarMenuItem>
+                  );
+                })}
+              </SidebarMenu>
+            ) : integrations.isPending ? null : (
+              <p className="text-meta text-muted-foreground px-2 py-1 group-data-[collapsible=icon]:hidden">
+                Nothing connected yet.
+              </p>
+            )}
           </SidebarGroupContent>
         </SidebarGroup>
       </SidebarContent>

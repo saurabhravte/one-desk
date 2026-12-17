@@ -30,6 +30,8 @@ export const dashboardMeetingSchema = z.object({
 const sourceSchema = z.object({ connected: z.boolean() });
 
 export const dashboardSummarySchema = z.object({
+  /** Setup checklist state (T2.8). */
+  onboarding: z.object({ checklistDismissed: z.boolean() }),
   greeting: z.object({
     period: greetingPeriodSchema,
     firstName: z.string().nullable(),

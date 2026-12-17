@@ -637,12 +637,21 @@ importers:
       '@clerk/backend':
         specifier: ^3.36.2
         version: 3.36.2(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
+      '@corsair-dev/gmail':
+        specifier: 0.1.16
+        version: 0.1.16(corsair@0.2.69(react@19.3.1))(zod@4.6.7)
+      '@corsair-dev/googlecalendar':
+        specifier: 0.1.11
+        version: 0.1.11(corsair@0.2.69(react@19.3.1))(zod@4.6.7)
       '@repo/database':
         specifier: workspace:*
         version: link:../database
       '@repo/logger':
         specifier: workspace:*
         version: link:../logger
+      corsair:
+        specifier: 0.2.69
+        version: 0.2.69(react@19.3.1)
       express-rate-limit:
         specifier: ^8.7.5
         version: 8.7.5(express@5.3.0(supports-color@7.2.0))(supports-color@7.2.0)
@@ -848,6 +857,48 @@ packages:
   '@colors/colors@1.6.1':
     resolution: {integrity: sha512-dTmUJzXSuayBK+hZydEaXd2mhx61qWQwkwaBBY6LyEOVx/L9aQU5ac8eFNEsd9nrD1+zb9zvDCphLSe8g1F4Qw==}
     engines: {node: '>=0.1.90'}
+
+  '@corsair-dev/frpc-darwin-arm64@0.1.117':
+    resolution: {integrity: sha512-PrxfqHlRKzm5xW5J2wnZ1knVF4xV6svgmeo11YvHMAAUqsNBY6mczMQFlu1HJcMvZ9yysqMiTZBKdjAC+DnhlQ==}
+    cpu: [arm64]
+    os: [darwin]
+
+  '@corsair-dev/frpc-darwin-x64@0.1.117':
+    resolution: {integrity: sha512-8GZP5G5kPhu/TPGLnSgecvyyxXB6+ZdwDmXAhz3PvqiE8mmQ2PRa7FaoVYdOa4nY8XWa5YmnXC/DcjsTLIfPmQ==}
+    cpu: [x64]
+    os: [darwin]
+
+  '@corsair-dev/frpc-linux-arm64@0.1.117':
+    resolution: {integrity: sha512-TwVeRBYd17hy6YJByCUouMVBo2itK4fPuvm3TPwdq5ZVxN64PEKE2KHQIo+uW7opxcMXre6DVSzLQyFmrqI/Xg==}
+    cpu: [arm64]
+    os: [linux]
+
+  '@corsair-dev/frpc-linux-x64@0.1.117':
+    resolution: {integrity: sha512-Ch98qSFQXYSA6sg2ysTKrRCZ08tNWfXjSEHKT3nMM7vYhuDXkQcBmXM4tbPEO8SI6BzLa9/g1lsXT5T0hx48dQ==}
+    cpu: [x64]
+    os: [linux]
+
+  '@corsair-dev/frpc-win32-arm64@0.1.117':
+    resolution: {integrity: sha512-QyLWoaVNrq1C5V81d7DIOLm63n4+0YSKcKJK1MUTdaQAEroaejybeAuskiYhq11LCJ2wb+WTkv3qaWF0yLgg6g==}
+    cpu: [arm64]
+    os: [win32]
+
+  '@corsair-dev/frpc-win32-x64@0.1.117':
+    resolution: {integrity: sha512-V4sI1JUwlNBi9nAJHedXPXzmivfi5DHaU2yJMwnf++5PQvVcxRMJQcec1p9+Q8bPyAZ7gtq+4XdRuBJVZXdFkg==}
+    cpu: [x64]
+    os: [win32]
+
+  '@corsair-dev/gmail@0.1.16':
+    resolution: {integrity: sha512-nXQskWbTlAMEThHPy9WLK9EI538/SN55AKReCO/Y22rzYTEdp9LK09n0l3FCOhRCjOn2UN2GNn/juqqP5g2LBA==}
+    peerDependencies:
+      corsair: '>=0.1.120'
+      zod: ^4.1.13
+
+  '@corsair-dev/googlecalendar@0.1.11':
+    resolution: {integrity: sha512-34+tWiKQB02FIjMMS4zRsbTiyoiHekz5pmcUgxCb9p0tLgC7hSXd1LkuvlsDej1RP2gScTJ+AlK5egcMdEJvPg==}
+    peerDependencies:
+      corsair: '>=0.1.120'
+      zod: ^4.1.13
 
   '@dabh/diagnostics@2.0.9':
     resolution: {integrity: sha512-R6siwR65Hm+3yfgP7o8DKhNvputQAwfoz9zTc3kyDudnomj2/BcLmD+uGQQPICjuFUp8ounPBU+jmKsocwVVAg==}
@@ -3566,6 +3617,14 @@ packages:
     resolution: {integrity: sha512-tJtZBBHA6vjIAaF6EnIaq6laBBP9aq/Y3ouVJjEfoHbRBcHBAHYcMh/w8LDrk2PvIMMq8gmopa5D4V8RmbrxGw==}
     engines: {node: '>= 0.10'}
 
+  corsair@0.2.69:
+    resolution: {integrity: sha512-khWaNLBfrJ3MQYSQmgsx/jhjuw+9EzsXQVbHjjrew3NZ5oatCQUthQF1UNDYS0IWPKq/HNB2Z4GwUXc5yOqlZw==}
+    peerDependencies:
+      react: '>=18.0.0'
+    peerDependenciesMeta:
+      react:
+        optional: true
+
   cron-parser@5.10.7:
     resolution: {integrity: sha512-ST6Y7vq40qyah/5sGTKpj2DpABiRL9khy8xC+amICUXbwAWXzzzWs11wxyV/hG+SVQHMLyUKRxBZpqElsJo8+Q==}
     engines: {node: '>=18'}
@@ -4494,6 +4553,20 @@ packages:
   kuler@2.0.0:
     resolution: {integrity: sha512-Xq9nH7KlWZmXAtodXDDRE7vs6DU1gTU8zYDHDiWLSip45Egwq3plLHzPn27NgvzL2r1LMPC1vdqh98sQxtqj4A==}
 
+  kysely-postgres-js@3.0.0:
+    resolution: {integrity: sha512-o2t/xNSYJQDW6rVGGFPXKmZ0BEz2dGn66c2B+cO/k9ZNcU2qPWPycQPQ+B+P2MBXbKYq0xV9BZmFIvkUrmFWAQ==}
+    engines: {bun: '>=1.2', node: '>=20'}
+    peerDependencies:
+      kysely: '>= 0.24.0 < 1'
+      postgres: ^3.4.0
+    peerDependenciesMeta:
+      postgres:
+        optional: true
+
+  kysely@0.28.20:
+    resolution: {integrity: sha512-D7rXCs0Psxq2hqjg15PGzk/k2bsWY1ohT9o/Xzl8SzgWExT6GiHCz4Z0NP1z5uOE3WBG7gJ46kYdgLYCOlaLoA==}
+    engines: {node: '>=20.0.0'}
+
   levn@0.4.1:
     resolution: {integrity: sha512-+bT2uH4E5LGE7h/n3evcS/sQlJXCpIp6ym8OWJ5eV6+67Dsql/LaaT7qJBAt2rzfoa/5QBGBhxDix1dMt2kQKQ==}
     engines: {node: '>= 0.8.0'}
@@ -5159,8 +5232,8 @@ packages:
     resolution: {integrity: sha512-bpowRfGjEPe8t9R6fJIzhwmyCGAXwKvxBUsgJm+bJukwdcWmUXbMo7p22w7aYmQBPQTUMNqMV39YX0kMou3z8w==}
     engines: {node: '>= 18'}
 
-  rrule-temporal@2.3.2:
-    resolution: {integrity: sha512-NDvcBI/Xclxoih+UiPDfV/1cHeoJqyOa7B0Z0O4SqjVgixuwTR8K0mUCoQekEIEPUiTxac/OfaURzrevRpQK9Q==}
+  rrule-temporal@2.3.1:
+    resolution: {integrity: sha512-n9ts+fuaJQcXM63i+HWZmCEShEdkFFa+goyhRVgNFHo28AOLk10GdEH3hIcXTboVsdi+ErcrF5z9r80YzouZqQ==}
 
   run-parallel@1.2.0:
     resolution: {integrity: sha512-5l4VyZR86LZ/lDxZTR6jqL8AFE2S0IFLMP26AbjsLVADxHdhB/c0GUsH+y39UfCi3dzz8OlQuPmnaJOMoDHQBA==}
@@ -5615,6 +5688,10 @@ packages:
   util-deprecate@1.0.2:
     resolution: {integrity: sha512-EPD5q1uXyFxJpCrLnCc1nHnq3gOa6DZBocAIiI2TaSCA7VCJ1UJDMagCzIkXNsUYfD1daK//LTEQ8xiIbrHtcw==}
 
+  uuid@13.0.2:
+    resolution: {integrity: sha512-vzi9uRZ926x4XV73S/4qQaTwPXM2JBj6/6lI/byHH1jOpCzb0zDbfytgA9LcN/hzb2l7WQSQnxITOVx5un/wGw==}
+    hasBin: true
+
   vary@1.1.2:
     resolution: {integrity: sha512-BNGbWLfd0eUPabhkXUVm0j8uuvREyTh5ovRa/dyow/BqAbZJyC+5fU+IzQOzmAKzYqYRAISoRhdQr3eIZ/PXqg==}
     engines: {node: '>= 0.8'}
@@ -5974,6 +6051,34 @@ snapshots:
   '@colors/colors@1.6.0': {}
 
   '@colors/colors@1.6.1': {}
+
+  '@corsair-dev/frpc-darwin-arm64@0.1.117':
+    optional: true
+
+  '@corsair-dev/frpc-darwin-x64@0.1.117':
+    optional: true
+
+  '@corsair-dev/frpc-linux-arm64@0.1.117':
+    optional: true
+
+  '@corsair-dev/frpc-linux-x64@0.1.117':
+    optional: true
+
+  '@corsair-dev/frpc-win32-arm64@0.1.117':
+    optional: true
+
+  '@corsair-dev/frpc-win32-x64@0.1.117':
+    optional: true
+
+  '@corsair-dev/gmail@0.1.16(corsair@0.2.69(react@19.3.1))(zod@4.6.7)':
+    dependencies:
+      corsair: 0.2.69(react@19.3.1)
+      zod: 4.6.7
+
+  '@corsair-dev/googlecalendar@0.1.11(corsair@0.2.69(react@19.3.1))(zod@4.6.7)':
+    dependencies:
+      corsair: 0.2.69(react@19.3.1)
+      zod: 4.6.7
 
   '@dabh/diagnostics@2.0.9':
     dependencies:
@@ -8207,6 +8312,23 @@ snapshots:
       object-assign: 4.1.1
       vary: 1.1.2
 
+  corsair@0.2.69(react@19.3.1):
+    dependencies:
+      kysely: 0.28.20
+      kysely-postgres-js: 3.0.0(kysely@0.28.20)
+      uuid: 13.0.2
+      zod: 4.6.7
+    optionalDependencies:
+      '@corsair-dev/frpc-darwin-arm64': 0.1.117
+      '@corsair-dev/frpc-darwin-x64': 0.1.117
+      '@corsair-dev/frpc-linux-arm64': 0.1.117
+      '@corsair-dev/frpc-linux-x64': 0.1.117
+      '@corsair-dev/frpc-win32-arm64': 0.1.117
+      '@corsair-dev/frpc-win32-x64': 0.1.117
+      react: 19.3.1
+    transitivePeerDependencies:
+      - postgres
+
   cron-parser@5.10.7:
     dependencies:
       luxon: 3.7.2
@@ -9229,6 +9351,12 @@ snapshots:
 
   kuler@2.0.0: {}
 
+  kysely-postgres-js@3.0.0(kysely@0.28.20):
+    dependencies:
+      kysely: 0.28.20
+
+  kysely@0.28.20: {}
+
   levn@0.4.1:
     dependencies:
       prelude-ls: 1.2.1
@@ -9572,7 +9700,7 @@ snapshots:
       '@opentelemetry/api': 1.10.0
       cron-parser: 5.10.7
       pg: 8.23.1
-      rrule-temporal: 2.3.2
+      rrule-temporal: 2.3.1
       serialize-error: 13.1.0
     transitivePeerDependencies:
       - pg-native
@@ -9924,7 +10052,7 @@ snapshots:
     transitivePeerDependencies:
       - supports-color
 
-  rrule-temporal@2.3.2:
+  rrule-temporal@2.3.1:
     dependencies:
       temporal-spec: 1.0.1
 
@@ -10466,6 +10594,8 @@ snapshots:
       react: 19.3.1
 
   util-deprecate@1.0.2: {}
+
+  uuid@13.0.2: {}
 
   vary@1.1.2: {}
 

@@ -92,6 +92,14 @@ export class ReconnectRequiredError extends AppError {
   }
 }
 
+/** A feature whose server-side setup (keys, config) is missing on this deployment. */
+export class NotConfiguredError extends AppError {
+  readonly code = "SERVICE_UNAVAILABLE";
+  constructor(feature: string, userMessage: string) {
+    super(`${feature} is not configured`, userMessage);
+  }
+}
+
 export class UpstreamError extends AppError {
   readonly code = "BAD_GATEWAY";
   constructor(

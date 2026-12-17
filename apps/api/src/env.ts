@@ -27,8 +27,16 @@ const envSchema = z
 
 export type ApiEnv = z.infer<typeof envSchema>;
 
+/**
+ * Drops empty values, so `KEY=` (as in .env.example) means "not set" rather than
+ * "set to an invalid empty string".
+ */
+function withoutEmpty(source: Record<string, string | undefined>) {
+  return Object.fromEntries(Object.entries(source).filter(([, value]) => value?.trim()));
+}
+
 export function parseApiEnv(source: Record<string, string | undefined>): ApiEnv {
-  const result = envSchema.safeParse(source);
+  const result = envSchema.safeParse(withoutEmpty(source));
   if (!result.success) {
     throw new Error(
       `Invalid environment variables for @repo/api:\n${z.prettifyError(result.error)}\n` +

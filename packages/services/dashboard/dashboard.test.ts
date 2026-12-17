@@ -4,7 +4,13 @@
  * come only from the user's own rows.
  */
 import { eq, systemDb } from "@repo/database";
-import { historyLogTable, quotesTable, userSettingsTable, usersTable } from "@repo/database/schema";
+import {
+  connectedAccountsTable,
+  historyLogTable,
+  quotesTable,
+  userSettingsTable,
+  usersTable,
+} from "@repo/database/schema";
 import { testDatabaseUrls, truncateAppTables } from "@repo/database/testing";
 import { beforeEach, describe, expect, it } from "vitest";
 import UserService from "../user";
@@ -147,6 +153,27 @@ describe("DashboardService.summary", () => {
     });
     expect(summary.incoming).toEqual([]);
     expect(summary.upcoming).toEqual([]);
+  });
+
+  it("remembers that the setup checklist was hidden (T2.8)", async () => {
+    const userId = await seedUser("user_me", "Me");
+    expect((await dashboard.summary(userId)).onboarding).toEqual({ checklistDismissed: false });
+    await users.dismissChecklist(userId);
+    await users.dismissChecklist(userId); // idempotent
+    expect((await dashboard.summary(userId)).onboarding).toEqual({ checklistDismissed: true });
+  });
+
+  it("reports an app as connected only while its connection works (T2.3)", async () => {
+    const me = await seedUser("user_me", "Me");
+    const other = await seedUser("user_other", "Other");
+    await systemDb.insert(connectedAccountsTable).values([
+      { userId: me, provider: "gmail", status: "connected" },
+      { userId: me, provider: "google_calendar", status: "needs_reconnect" },
+      { userId: other, provider: "google_calendar", status: "connected" },
+    ]);
+    const summary = await dashboard.summary(me);
+    expect(summary.gmail.connected).toBe(true);
+    expect(summary.calendar.connected).toBe(false);
   });
 
   it("returns when the person was last here", async () => {

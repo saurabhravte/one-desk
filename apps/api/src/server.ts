@@ -12,6 +12,8 @@ import { ipRateLimit } from "./middleware/rate-limit";
 import { errorHandler, notFound } from "./middleware/errors";
 import { requireAdmin } from "./middleware/admin";
 import { webhooksRouter } from "./webhooks";
+import { corsairDeliveryRouter } from "./corsair";
+import { CORSAIR_DELIVERY_PATH } from "@repo/services/clients/corsair";
 
 export type AppOptions = {
   env: ApiEnv;
@@ -40,6 +42,13 @@ export function createApp(options: AppOptions): express.Express {
   // Webhooks and Corsair delivery mount here, BEFORE express.json(): signature checks
   // need the raw body (T1.26, T2.2, T7.5b). No CORS on these routes.
   app.use("/webhooks", apiHelmet(production), ipRateLimit("webhook", rateLimits), webhooksRouter());
+  // Corsair Hub delivery: must come before the "/api" mount below (same prefix).
+  app.use(
+    CORSAIR_DELIVERY_PATH,
+    apiHelmet(production),
+    ipRateLimit("webhook", rateLimits),
+    corsairDeliveryRouter(),
+  );
 
   app.get("/", apiHelmet(production), (_req, res) => {
     res.json({ message: "OneDesk API is up and running" });

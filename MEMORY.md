@@ -3,7 +3,7 @@
 > Read at the start of every task. Update after every meaningful change. Newest entries first within each section.
 
 ## Current context
-- **Date:** 2026-12-09. **Phase:** 1 complete in code (T1.32 waits for its first green run on GitHub). Live Clerk check of the auth pages still pending your keys. **Next:** Phase 2 (integrations + Corsair, Gmail & Calendar first).
+- **Date:** 2026-12-14. **Phase:** 3A done (Gmail read side: T3.1, T3.4, T3.5, T3.7, T3.8; Gmail part of T2.6; T3.2 and T3.9 partly). Live checks wait for your Clerk and Corsair keys (SETUP §7b). T1.32 waits for its first green GitHub run. **Next:** Phase 3B (compose, reply, reply all, forward, drafts, attachments, undo-send).
 - Product: **OneDesk — a single desk for all your work tools.**
 - Git: one branch, `main`; small Conventional Commits; no feature branches (your decision).
 - Starter: rebuilt from the full repo dump into git; binary assets (`favicon.ico`, Geist `.woff`) were not in the dump and must be copied from the original (Geist is replaced by Manrope in T1.6).
@@ -43,6 +43,14 @@
 | D70 | Dot charts are our own small components (SVG sparkline, HTML dot matrix), not EvilCharts | A dot matrix isn't an EvilCharts chart; HTML dots stay round at any width | **Done** |
 | D72 | Prettier covers code only (`ts, tsx, js, mjs, cjs, css`); Markdown is not formatted. Repo formatted once (style commit); CI runs `pnpm format:check` | Prettier pads Markdown tables (huge doc diffs, breaks row-prefix edits of TRACKER) | **Done** |
 | D73 | CI bundle check scans `apps/web/.next/static` for secret **values** (a canary `CLERK_SECRET_KEY`, `sk_live/test_…`, `whsec_…`, PEM private keys), not variable names | The env schema and Clerk legitimately mention `CLERK_SECRET_KEY` by name in client code; only a value would be a leak | **Done** |
+| D75 | Corsair's Hub returns everyone to the **web page** `/app/integrations/return` (its `hub.redirectURL`); the page calls `integrations.finishConnect` (signed in), which returns the stored, allowlisted `returnTo` once. Replaces Q18's API route | A browser trip to our API carries no token, so an API route can't tell whose connect finished; the Hub's redirect has no tenant | **Done** |
+| D76 | Corsair pinned to **0.2.69** (+ gmail 0.1.16, googlecalendar 0.1.11), not the newest: pnpm's release-age guard refused same-day releases and Corsair ships several a day. Its postinstall (downloads frpc) is **disallowed** (`allowBuilds: corsair: false`) | Supply-chain safety; we run with `tunnel: false` | **Done** |
+| D77 | `/api/corsair` uses `express.raw` and sets `req.rawBody`; replaces the old "express.json first" note | Corsair ≥ 0.2.6x verifies the Hub's HMAC over the exact bytes and warns that re-serialised JSON fails | **Done** |
+| D78 | Status rules: Corsair `connected` → connected; otherwise a row that was connected → `needs_reconnect`; a connect older than 60 min → back to `not_connected` (or `needs_reconnect` if it had worked); disconnect keeps the row as `disconnected` | Corsair reports `missing_credentials` both for "never connected" and "access lost"; only our row knows which | **Done** |
+| D79 | T2.6 (backfill on connect) moves to Phase 3 (Gmail) and Phase 4 (Calendar) | It writes to `emails` / `calendar_events` and needs the job runner; both arrive there | **Done** (Gmail) |
+| D80 | Corsair plugins run in **cautious** mode (writes allowed, destructive calls need approval). The AI agent (Phase 5) must wrap every tool call in `runAsAgent()` = Corsair `runWithMode("strict")`; Corsair keeps the stricter of the two | In strict mode Corsair refused the user's own clicks (archive, star) as unapproved writes. The agent still gets approval-for-every-write | **Done** |
+| D81 | Background jobs: **pg-boss 12.41.0** inside `apps/api` (schema `pgboss`, `app_system` role, `stately` queues, one waiting job per person via `singletonKey`). Services queue work through a small `JobQueue` interface (`utils/jobs.ts`), so they don't depend on pg-boss and tests record jobs instead. `JOBS_ENABLED=false` turns the worker off | The plan's choice (ARCHITECTURE §8); no Redis needed | **Done** |
+| D82 | Disconnecting Gmail deletes OneDesk's copies of that mail (`emails`, and with them `email_priority`) in the same transaction. Gmail itself is untouched; reconnecting imports again | Keeping copies of mail from an account you disconnected would surprise you and is data we no longer need | **Done** |
 | D74 | "Where you're signed in" ships now on /app/settings (rest of Settings stays Phase 7); "Sign out all other devices" revokes one by one from the client, stopping at the first failure | Finishes T1.22 without a new endpoint; the sensitive limit (10/min) covers normal use and the error says to wait | **Done** |
 | D71 | Route errors say "We couldn't reach the OneDesk server" for network failures; in development they also name `NEXT_PUBLIC_API_URL` and link to the API's /health | Your "Failed to fetch" report: the cause is almost always setup (API not running, wrong URL, `WEB_URL`/CORS) | **Done** |
 | D52 | Shared test helpers in `@repo/services/testing` (throwaway RSA key, Svix secret, AES key; signed tokens/webhooks) and import-free `@repo/services/test-env` for vitest configs | No test reaches Clerk or Svix; every package tests auth the same way | **Done** |
@@ -93,6 +101,13 @@
 - shadcn `components/ui/*` files have no semicolons; keep their style when editing, and don't run Prettier over untouched files.
 
 ## Gotchas and API quirks
+- **Empty values in `.env` mean "not set".** `.env.example` lists optional settings as `KEY=`; the env parsers in database, services, logger and api drop empty values before checking (the web app does the same with `emptyStringAsUndefined`). Before 2026-12-17 an `.env` copied from `.env.example` failed every test with "Invalid environment variables".
+- **Two copies of `@trpc/client` can exist** (pnpm makes one per peer set; adding pg-boss brought `@opentelemetry/api` into `next`'s peers for apps/web only). An error from one copy fails `instanceof TRPCClientError` from the other, so 429s looked like unknown errors. Check errors with `isClientError()` (`lib/query-client.ts`, by name), never `instanceof`.
+- **The Gmail plugin has no history API.** Sync lists `after:<last sync − 1 h> -in:drafts` and re-checks the newest 200 INBOX/UNREAD ids to catch archive/read changes made elsewhere. Without `-in:drafts` Gmail lists drafts and every sync re-fetches them.
+- **Corsair `strict` mode blocks the user's own writes** (D80): plugins are `cautious`; the agent wraps calls in `runAsAgent`.
+- **Virtual lists render no rows in jsdom** (the scroller is 0 px tall): the inbox tests give the `conversation-scroller` element a `clientHeight`.
+- **The test Gmail (`fake-corsair.ts`) is per owner**: `createFakeMailbox({ owner })` shows an empty mailbox to every other tenant, like the real thing; without `owner` every tenant shares it.
+- **Flex children need `min-w-0` to shrink**: the app's `<main>` (SidebarInset) didn't have it, so one long line in a conversation widened the whole page past the screen.
 - **react-hot-toast keeps toasts in a global store**: `renderApp` renders a `<Toaster />` and calls `toast.remove()` first, so a toast from one test can't satisfy another.
 - **GitHub Actions + pnpm 12**: `pnpm/action-setup@v6` (version from `packageManager`) before `actions/setup-node@v6` with `cache: pnpm`. pnpm also offers `pnpm/setup@v1` as the successor; switch when convenient.
 - **Next's dev overlay shows errors the page already handled.** A failed loader (e.g. API down → `TRPCClientError: Failed to fetch`) appears in the overlay pointing at `__root.tsx` even though the friendly error page rendered. Check the API (`http://localhost:8000/health`), the `@repo/api` lines in the `pnpm dev` terminal, and DevTools → Network (CORS) before debugging React.
@@ -131,7 +146,11 @@
   - `@corsair-dev/mcp` 0.1.147 depends on corsair 0.2.63, express 4, `@modelcontextprotocol/sdk`, `@ai-sdk/mcp`, LangChain/Mastra/LlamaIndex adapters, and ships a `corsair-mcp` bin. Tool helper: `buildCorsairToolDefs(options)`.
   - All nine plugins accept corsair 0.2 (googledocs needs ≥ 0.2.13) and zod ^4.1.13.
 - **Corsair (unchanged):** `multiTenancy: true` makes `withTenant()` mandatory (type-level). Five tables; `tenant_id` is TEXT with **no FK** to users → delete explicitly on account deletion.
-- **Corsair Express mount:** `express.json()` must run **before** the Corsair route or Hub delivery POSTs arrive empty and connects appear to hang.
+- **Corsair Express mount (0.2.69, replaces the 0.2.63 note):** Hub delivery needs the **raw** body (`express.raw` + `req.rawBody`); a JSON parser in front makes the signature check fail ("Invalid tunnel signature"). Mounted before the `/api` OpenAPI middleware, which shares the prefix.
+- **Corsair says `missing_credentials` for a person who never connected**, not `not_connected` (that means the plugin isn't set up at all). Don't treat it as "lost access" without our row (D78).
+- **Corsair development delivery URL:** with a `ck_dev_` key Corsair sends the Hub `CORSAIR_DELIVERY_URL`, else `http://localhost:${PORT||3000}/api/corsair` (the web port, and unreachable anyway). Set it to the ngrok URL (SETUP §7b).
+- **Corsair gmail plugin:** `usersGetProfile` isn't in the nested API tree in 0.1.16; the connected address comes from the account key `gmail.keys.get_email_address()`. Calendar stores no address.
+- **pnpm `minimumReleaseAge`:** `pnpm add` of a same-day release adds it to `minimumReleaseAgeExclude` and fails on its build script. Revert the workspace file and pick an older version (D76).
 - **Corsair Hub keys:** `ck_dev_…` locally, `ck_prod_…` in prod; prod delivery URL registered in the Hub dashboard.
 - **Corsair webhooks are not guaranteed** (docs). Out-of-order updates are backfilled by Corsair automatically.
 - **Gmail realtime:** `@corsair-dev/gmail` `gmailSubscribe` arms `users.watch` on *our* Google Cloud Pub/Sub topic; Hub verifies the Pub/Sub push JWT. Watch expires ~7 days → renewal job.
@@ -198,7 +217,10 @@
 | helmet / express-rate-limit | — | 8.3.0 / 8.7.5 | api, services |
 | google-auth-library | 10.5.0 | 11.3.4 (temporary) | removed in T1.2 |
 | @tanstack/react-router / router-cli / concurrently | — | 1.171.0 / 1.168.2 / 10.1.0 | web (T1.28) |
-| later (checked, not installed) | — | motion 15.0.1, @tanstack/react-virtual 3.14.32, pg-boss 12.41.0, razorpay 2.9.8, openai 7.71.0, @google/genai 3.7.0, @anthropic-ai/sdk 1.17.0, react-hot-toast 2.6.1, pgvector 0.3.1, vitest 5.1.2 (peer vite ^6–8), @playwright/test 1.65.2, @axe-core/playwright 4.14.1, shadcn CLI 4.24.1, corsair 0.2.63 + plugins (TRACKER), @corsair-dev/mcp 0.1.147 (only if Q19 = keep) | re-check with `npm view` at install time |
+| corsair / @corsair-dev/gmail / @corsair-dev/googlecalendar | — | 0.2.69 / 0.1.16 / 0.1.11 (exact) | services (Phase 2, D76) |
+| pg-boss | — | 12.41.0 (exact) | api (Phase 3, D81) |
+| @tanstack/react-virtual | — | 3.14.33 (exact) | web (Phase 3) |
+| later (checked, not installed) | — | motion 15.0.1, razorpay 2.9.8, openai 7.71.0, @google/genai 3.7.0, @anthropic-ai/sdk 1.17.0, react-hot-toast 2.6.1, pgvector 0.3.1, vitest 5.1.2 (peer vite ^6–8), @playwright/test 1.65.2, @axe-core/playwright 4.14.1, shadcn CLI 4.24.1, corsair 0.2.63 + plugins (TRACKER), @corsair-dev/mcp 0.1.147 (only if Q19 = keep) | re-check with `npm view` at install time |
 
 ## Starter facts (verified from the real repo; corrected 2026-12-07)
 - API: Express 5 + tRPC 11 + trpc-to-openapi + Scalar at `/docs`, `/openapi.json`; tRPC at `/trpc`, REST at `/api`; port 8000; CommonJS build via tsup; strings "Streamyst" ×3 in `server.ts`.
@@ -215,6 +237,7 @@
 | `pnpm install` | install (approved build scripts: esbuild, @swc/core) |
 | `pnpm check-types` | `tsc --noEmit` in all 6 packages (web runs `next typegen` first) |
 | `pnpm lint` | ESLint (web + api, `--max-warnings 0`) |
+| `ngrok http 8000` + `CORSAIR_DELIVERY_URL` | lets the Corsair Hub deliver connects to your local API (SETUP §7b) |
 | `pnpm format` / `pnpm format:check` | Prettier on code files (not Markdown); CI runs the check |
 | `pnpm build` | api (tsup) + web (next build) |
 | `pnpm dev` | web + api (+ `tsr watch` once T1.28 lands) |
@@ -227,6 +250,9 @@
 | `ngrok http 8000` | public URL for webhooks (set `NGROK_URL`) |
 
 ## Changelog
+- 2026-12-17 — Fixed: settings left empty in `.env` (as in `.env.example`) no longer fail the env check; they count as not set. Test added.
+- 2026-12-14 — Phase 3A (Gmail read side): `emails` / `email_priority` with RLS and full-text index, Gmail parsing (plain text only), GmailService (import 90 days / 2,000 messages, throttled sync, list by conversation, thread, labels, archive / trash / read / star / label with history), pg-boss job runner in the API (D81), import queued on connect, disconnect deletes copies (D82), dashboard mail counts from real data, `gmail.*` routes, Inbox page (virtualised list, tabs, folders, quick actions with Undo, keyboard) and conversation view. Fixed: 429 messages lost when two `@trpc/client` copies exist; page wider than the screen when a line was long. Tests: services 192, trpc 106, api 36, database 14, web 268, logger 6. Checked in Chrome (light, dark, phone) with fake data; production build OK.
+- 2026-12-11 — Phase 2 (T2.1–T2.5, T2.7, T2.8): Corsair client (0.2.69, pinned), `connected_accounts` with RLS, IntegrationsService + `integrations.*` routes, Hub delivery at `/api/corsair` (raw body, management paths 404), Connect apps page with the 3-step guide, return page, reconnect banner, sidebar status, setup checklist, `CORSAIR_*` settings (all or none) and SETUP §7b. Tests: services 146, trpc 61, api 33, database 12, web 243, logger 6. Checked in Chrome (light, dark, phone, guide, banner).
 - 2026-12-09 — Phase 1 wrap-up: Settings "Where you're signed in" (T1.22), auth hand-off tests (T1.31), CI workflow (T1.32: mirror, format, types, lint, db:check, tests with pgvector Postgres, build, bundle secret scan) and a one-time Prettier format of the repo. Tests: web 222, services 82, trpc 40, api 22, database 11, logger 6. Every CI step run locally; Settings checked in Chrome (light, dark phone, confirm dialog).
 - 2026-12-08 — Reference-B redesign (your request): palette v2 in both themes (35 contrast pairs each), app layout T1.29 (sidebar with account card, nav, Connected apps, user card, Settings, Log out; skip link; sticky top bar), dashboard rebuilt (KPI cards with dot sparklines and change vs last week, Your activity dot-matrix chart with Week/Month from `dashboard.summary.activity`, sortable Incoming mail table, Meetings/Missed cards), friendlier network error. Tests: services 82, trpc 40, web 193. Checked in Chrome (light, dark, phone, month view) with fake data; production build OK.
 - 2026-12-08 — T1.28b dashboard: `dashboard.summary` (greeting from the user's zone, daily quote, AI actions this week, Gmail/Calendar parts ready for Phases 3–4), `user.syncTimeZone`, presence pings, greeting card / KPI row / Missed–Incoming–Upcoming columns with Connect empty states, skeleton. Tests: services 80, trpc 40, web 154. Checked in Chrome (light, dark, phone) with fake data.

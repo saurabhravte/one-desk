@@ -6,45 +6,110 @@ const pem = z
   .transform((value) => value.replace(/\\n/g, "\n").trim())
   .pipe(z.string().startsWith("-----BEGIN PUBLIC KEY-----"));
 
-const envSchema = z.object({
-  NODE_ENV: z.enum(["development", "test", "production"]).default("development"),
+const envSchema = z
+  .object({
+    NODE_ENV: z.enum(["development", "test", "production"]).default("development"),
 
-  // Web origin: CORS, Clerk authorizedParties and the connect `returnTo` allowlist.
-  WEB_URL: z.url(),
-  // Future mobile app scheme (e.g. "onedesk") for the `returnTo` allowlist.
-  MOBILE_DEEP_LINK_SCHEME: z
-    .string()
-    .regex(/^[a-z][a-z0-9+.-]*$/, "use a lowercase URL scheme such as 'onedesk'")
-    .optional(),
+    // Web origin: CORS, Clerk authorizedParties and the connect `returnTo` allowlist.
+    WEB_URL: z.url(),
+    // Future mobile app scheme (e.g. "onedesk") for the `returnTo` allowlist.
+    MOBILE_DEEP_LINK_SCHEME: z
+      .string()
+      .regex(/^[a-z][a-z0-9+.-]*$/, "use a lowercase URL scheme such as 'onedesk'")
+      .optional(),
 
-  // Clerk
-  CLERK_SECRET_KEY: z.string().startsWith("sk_"),
-  CLERK_JWT_KEY: pem,
-  CLERK_ISSUER: z.url(),
-  CLERK_JWT_AUDIENCE: z.string().min(1).optional(),
-  // Svix secret for POST /webhooks/clerk (whsec_…)
-  CLERK_WEBHOOK_SIGNING_SECRET: z.string().startsWith("whsec_"),
+    // Clerk
+    CLERK_SECRET_KEY: z.string().startsWith("sk_"),
+    CLERK_JWT_KEY: pem,
+    CLERK_ISSUER: z.url(),
+    CLERK_JWT_AUDIENCE: z.string().min(1).optional(),
+    // Svix secret for POST /webhooks/clerk (whsec_…)
+    CLERK_WEBHOOK_SIGNING_SECRET: z.string().startsWith("whsec_"),
 
-  // AES-256-GCM for secrets we store (users' AI keys). See utils/crypto.ts.
-  ENCRYPTION_KEY: z
-    .string()
-    .refine(
-      (v) => Buffer.from(v, "base64").length === 32,
-      "must be 32 random bytes, base64-encoded",
-    ),
-  ENCRYPTION_KEY_VERSION: z.coerce.number().int().min(1).default(1),
-  // "version:base64,…" decrypt-only keys during rotation.
-  ENCRYPTION_KEYS_PREVIOUS: z.string().optional(),
-});
+    // AES-256-GCM for secrets we store (users' AI keys). See utils/crypto.ts.
+    ENCRYPTION_KEY: z
+      .string()
+      .refine(
+        (v) => Buffer.from(v, "base64").length === 32,
+        "must be 32 random bytes, base64-encoded",
+      ),
+    ENCRYPTION_KEY_VERSION: z.coerce.number().int().min(1).default(1),
+    // "version:base64,…" decrypt-only keys during rotation.
+    ENCRYPTION_KEYS_PREVIOUS: z.string().optional(),
+
+    // Corsair (Phase 2). All three or none: without them the app runs and the
+    // Connect apps page says connecting isn't set up yet.
+    // Key-encryption key for Corsair's stored credentials: `openssl rand -base64 32`.
+    CORSAIR_KEK: z
+      .string()
+      .refine(
+        (v) => Buffer.from(v, "base64").length >= 32,
+        "must be at least 32 random bytes, base64-encoded",
+      )
+      .optional(),
+    // Hub project key: ck_dev_… locally, ck_prod_… in production.
+    CORSAIR_API_KEY: z
+      .string()
+      .regex(/^ck_(dev|prod)_[A-Za-z0-9_-]+$/, "must start with ck_dev_ or ck_prod_")
+      .optional(),
+    CORSAIR_SIGNING_SECRET: z.string().min(16).optional(),
+    // managed = Corsair's Google app (development); byo = ours (needs Google verification). Q22.
+    CORSAIR_OAUTH_MODE: z.enum(["managed", "byo"]).default("managed"),
+    // Only to point at a non-default Hub.
+    CORSAIR_HUB_API_URL: z.url().optional(),
+    // Development (ck_dev_) only: where the Hub delivers, read by Corsair itself.
+    // Our API is on :8000 and the Hub cannot reach localhost, so use the ngrok URL:
+    // https://<id>.ngrok-free.app/api/corsair. Production registers it in the Hub dashboard.
+    CORSAIR_DELIVERY_URL: z
+      .url()
+      .refine(
+        (v) => new URL(v).pathname.replace(/\/$/, "") === "/api/corsair",
+        "must end in /api/corsair",
+      )
+      .optional(),
+  })
+  .superRefine((e, ctx) => {
+    const set = [e.CORSAIR_KEK, e.CORSAIR_API_KEY, e.CORSAIR_SIGNING_SECRET].filter(Boolean).length;
+    if (set !== 0 && set !== 3) {
+      ctx.addIssue({
+        code: "custom",
+        path: ["CORSAIR_KEK"],
+        message:
+          "set CORSAIR_KEK, CORSAIR_API_KEY and CORSAIR_SIGNING_SECRET together, or none of them",
+      });
+    }
+    if (e.CORSAIR_KEK && e.CORSAIR_KEK === e.ENCRYPTION_KEY) {
+      ctx.addIssue({
+        code: "custom",
+        path: ["CORSAIR_KEK"],
+        message: "must differ from ENCRYPTION_KEY",
+      });
+    }
+    if (e.NODE_ENV === "production" && e.CORSAIR_API_KEY?.startsWith("ck_dev_")) {
+      ctx.addIssue({
+        code: "custom",
+        path: ["CORSAIR_API_KEY"],
+        message: "use a ck_prod_ key in production",
+      });
+    }
+  });
 
 export type ServicesEnv = z.infer<typeof envSchema>;
 
+/**
+ * Drops empty values, so `KEY=` (as in .env.example) means "not set" rather than
+ * "set to an invalid empty string".
+ */
+function withoutEmpty(source: Record<string, string | undefined>) {
+  return Object.fromEntries(Object.entries(source).filter(([, value]) => value?.trim()));
+}
+
 export function parseServicesEnv(source: Record<string, string | undefined>): ServicesEnv {
-  const result = envSchema.safeParse(source);
+  const result = envSchema.safeParse(withoutEmpty(source));
   if (!result.success) {
     throw new Error(
       `Invalid environment variables for @repo/services:\n${z.prettifyError(result.error)}\n` +
-        "See .env.example and docs/SETUP.md.",
+      "See .env.example and docs/SETUP.md.",
     );
   }
   return result.data;

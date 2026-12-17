@@ -50,13 +50,13 @@ export function decodeWords(value: string): string {
             encoding.toUpperCase() === "B"
               ? Buffer.from(text, "base64")
               : Buffer.from(
-                  text
-                    .replace(/_/g, " ")
-                    .replace(/=([0-9A-Fa-f]{2})/g, (_x, hex: string) =>
-                      String.fromCharCode(parseInt(hex, 16)),
-                    ),
-                  "latin1",
-                );
+                text
+                  .replace(/_/g, " ")
+                  .replace(/=([0-9A-Fa-f]{2})/g, (_x, hex: string) =>
+                    String.fromCharCode(parseInt(hex, 16)),
+                  ),
+                "latin1",
+              );
           return new TextDecoder(charset.toLowerCase() === "utf8" ? "utf-8" : charset).decode(
             bytes,
           );
@@ -94,11 +94,11 @@ export function parseAddressList(value: string | undefined): Address[] {
     if (!email.includes("@")) return;
     const name = match
       ? decodeWords(
-          match[1]!
-            .trim()
-            .replace(/^"(.*)"$/, "$1")
-            .replace(/\\"/g, '"'),
-        )
+        match[1]!
+          .trim()
+          .replace(/^"(.*)"$/, "$1")
+          .replace(/\\"/g, '"'),
+      )
       : "";
     out.push({ name: name.trim(), email: email.toLowerCase() });
   }

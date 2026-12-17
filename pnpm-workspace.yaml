@@ -5,6 +5,8 @@ packages:
 allowBuilds:
   "@swc/core": true
   esbuild: true
+  # Downloads frpc for its dev tunnel; we run with hub.tunnel: false (D39).
+  corsair: false
 
 minimumReleaseAgeExclude:
   - "@next/env@16.5.1"

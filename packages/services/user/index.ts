@@ -135,6 +135,18 @@ class UserService {
     );
   }
 
+  /** Hides the dashboard's setup checklist on every device (T2.8, DESIGN §10 "Dismissible"). */
+  async dismissChecklist(userId: string): Promise<void> {
+    await withUserTx(userId, (tx) =>
+      tx
+        .update(userSettingsTable)
+        .set({
+          onboarding: sql`${userSettingsTable.onboarding} || '{"checklistDismissed": true}'::jsonb`,
+        })
+        .where(eq(userSettingsTable.userId, userId)),
+    );
+  }
+
   /**
    * Stores the browser's time zone so greetings, "today" and times match where the
    * person is (ARCHITECTURE §17: server-authoritative once stored). Writes only when it
