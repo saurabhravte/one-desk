@@ -65,6 +65,15 @@ beforeEach(async () => {
       "INSERT INTO email_priority (email_id, user_id, level, source) VALUES ($1, $2, 'urgent', 'ai')",
       [email[0].id, id],
     );
+    await system.query(
+      `INSERT INTO scheduled_actions (user_id, kind, payload, run_at)
+       VALUES ($1, 'send_email', '{"draftId":"r1","uploadIds":[],"subject":"Hi","recipients":[]}', now())`,
+      [id],
+    );
+    await system.query(
+      "INSERT INTO mail_uploads (user_id, filename, mime_type, size, data) VALUES ($1, 'a.txt', 'text/plain', 2, 'hi'::bytea)",
+      [id],
+    );
   }
 });
 
@@ -93,6 +102,8 @@ describe("row-level security", () => {
       "email_priority",
       "emails",
       "history_log",
+      "mail_uploads",
+      "scheduled_actions",
       "user_settings",
       "users",
     ]);
@@ -110,6 +121,8 @@ describe("row-level security", () => {
         "connected_accounts",
         "emails",
         "email_priority",
+        "scheduled_actions",
+        "mail_uploads",
       ]) {
         const { rows } = await user.query(`SELECT user_id FROM ${table}`);
         expect(rows, table).toEqual([{ user_id: userA }]);
@@ -129,6 +142,8 @@ describe("row-level security", () => {
       "connected_accounts",
       "emails",
       "email_priority",
+      "scheduled_actions",
+      "mail_uploads",
     ]) {
       const { rows } = await user.query(`SELECT 1 FROM ${table}`);
       expect(rows, table).toHaveLength(0);
@@ -179,6 +194,46 @@ describe("row-level security", () => {
       [userB],
     );
     expect(rows[0].n).toBe(1);
+  });
+
+  it("never lets one person cancel another's send or read their attachments", async () => {
+    const cancelled = await asUser(user, userA, () =>
+      user.query("UPDATE scheduled_actions SET status = 'cancelled' WHERE user_id = $1", [userB]),
+    );
+    expect(cancelled.rowCount).toBe(0);
+    const removed = await asUser(user, userA, () =>
+      user.query("DELETE FROM mail_uploads WHERE user_id = $1", [userB]),
+    );
+    expect(removed.rowCount).toBe(0);
+    await expect(
+      asUser(user, userA, () =>
+        user.query(
+          "INSERT INTO mail_uploads (user_id, filename, mime_type, size, data) VALUES ($1, 'x', 'text/plain', 1, 'x'::bytea)",
+          [userB],
+        ),
+      ),
+    ).rejects.toThrow(/row-level security/);
+    // A scheduled send is a record of what happened: app_user can cancel, not delete.
+    await expect(
+      asUser(user, userA, () =>
+        user.query("DELETE FROM scheduled_actions WHERE user_id = $1", [userA]),
+      ),
+    ).rejects.toThrow(/permission denied/);
+  });
+
+  it("keeps an upload's size honest and within the limit", async () => {
+    await expect(
+      system.query(
+        "INSERT INTO mail_uploads (user_id, filename, mime_type, size, data) VALUES ($1, 'a', 'text/plain', 5, 'hi'::bytea)",
+        [userA],
+      ),
+    ).rejects.toThrow(/mail_uploads_size_matches/);
+    await expect(
+      system.query(
+        "INSERT INTO mail_uploads (user_id, filename, mime_type, size, data) VALUES ($1, '', 'text/plain', 2, 'hi'::bytea)",
+        [userA],
+      ),
+    ).rejects.toThrow(/mail_uploads_filename_length/);
   });
 
   it("indexes subject and sender for full-text search", async () => {
@@ -252,6 +307,8 @@ describe("schema housekeeping", () => {
       "connected_accounts",
       "emails",
       "email_priority",
+      "scheduled_actions",
+      "mail_uploads",
     ]) {
       const { rows } = await system.query(
         `SELECT count(*)::int AS n FROM ${table} WHERE user_id = $1`,

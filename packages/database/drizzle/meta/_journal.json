@@ -64,6 +64,20 @@
       "when": 1797245639105,
       "tag": "0008_gmail_security",
       "breakpoints": true
+    },
+    {
+      "idx": 9,
+      "version": "7",
+      "when": 1797836407054,
+      "tag": "0009_compose",
+      "breakpoints": true
+    },
+    {
+      "idx": 10,
+      "version": "7",
+      "when": 1797836415646,
+      "tag": "0010_compose_security",
+      "breakpoints": true
     }
   ]
 }

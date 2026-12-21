@@ -4,6 +4,7 @@ import {
   check,
   customType,
   index,
+  integer,
   jsonb,
   pgEnum,
   pgTable,
@@ -112,3 +113,50 @@ export const emailPriorityTable = pgTable(
     check("email_priority_reason_len", sql`char_length(${t.reason}) <= 500`),
   ],
 );
+
+/** Raw bytes (attachments). */
+const bytea = customType<{ data: Buffer; driverData: Buffer }>({
+  dataType() {
+    return "bytea";
+  },
+});
+
+/** Largest single attachment, and largest total per message (see D85). */
+export const MAIL_UPLOAD_MAX_BYTES = 10 * 1024 * 1024;
+
+/**
+ * Attachments on their way into a message (D85): uploaded once, then used every time
+ * the draft is rebuilt, and deleted when the message is sent or after a day. Owner-only
+ * (RLS); never logged.
+ */
+export const mailUploadsTable = pgTable(
+  "mail_uploads",
+  {
+    id: idColumn(),
+    userId: uuid("user_id")
+      .notNull()
+      .references(() => usersTable.id, { onDelete: "cascade" }),
+    filename: text("filename").notNull(),
+    mimeType: text("mime_type").notNull(),
+    size: integer("size").notNull(),
+    data: bytea("data").notNull(),
+    expiresAt: timestamp("expires_at", { withTimezone: true })
+      .notNull()
+      .default(sql`now() + interval '1 day'`),
+    ...timestamps(),
+  },
+  (t) => [
+    index("mail_uploads_user_id_idx").on(t.userId),
+    index("mail_uploads_expires_at_idx").on(t.expiresAt),
+    check("mail_uploads_filename_length", sql`length(${t.filename}) BETWEEN 1 AND 255`),
+    check("mail_uploads_mime_type_length", sql`length(${t.mimeType}) BETWEEN 1 AND 255`),
+    check(
+      "mail_uploads_size_range",
+      sql`${t.size} BETWEEN 0 AND ${sql.raw(String(MAIL_UPLOAD_MAX_BYTES))}`,
+    ),
+    check("mail_uploads_size_matches", sql`${t.size} = octet_length(${t.data})`),
+  ],
+);
+
+export type SelectMailUpload = typeof mailUploadsTable.$inferSelect;
+export type InsertMailUpload = typeof mailUploadsTable.$inferInsert;
