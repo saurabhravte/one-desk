@@ -429,28 +429,28 @@ function Preview({ state }: { state: ComposeState }) {
     <div className="flex flex-col gap-3 rounded-xl border p-4" aria-label="Message preview">
       <dl className="text-small grid grid-cols-[auto_1fr] gap-x-3 gap-y-1">
         <dt className="text-muted-foreground">To</dt>
-        <dd className="break-words">{list(state.to) || "—"}</dd>
+        <dd className="wrap-break-word">{list(state.to) || "—"}</dd>
         {state.cc.length ? (
           <>
             <dt className="text-muted-foreground">Cc</dt>
-            <dd className="break-words">{list(state.cc)}</dd>
+            <dd className="wrap-break-word">{list(state.cc)}</dd>
           </>
         ) : null}
         {state.bcc.length ? (
           <>
             <dt className="text-muted-foreground">Bcc</dt>
-            <dd className="break-words">{list(state.bcc)}</dd>
+            <dd className="wrap-break-word">{list(state.bcc)}</dd>
           </>
         ) : null}
         <dt className="text-muted-foreground">Subject</dt>
-        <dd className="break-words">{state.subject || "(no subject)"}</dd>
+        <dd className="wrap-break-word">{state.subject || "(no subject)"}</dd>
       </dl>
       {!state.subject.trim() ? (
         <p role="note" className="text-small text-muted-foreground flex items-center gap-2">
           <WarningTriangle aria-hidden className="size-4" /> This email has no subject.
         </p>
       ) : null}
-      <div className="text-body max-h-96 overflow-y-auto border-t pt-3 break-words whitespace-pre-wrap">
+      <div className="text-body max-h-96 overflow-y-auto border-t pt-3 wrap-break-word whitespace-pre-wrap">
         {state.body || "(no text)"}
       </div>
       {state.attachments.length ? (
