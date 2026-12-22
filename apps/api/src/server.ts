@@ -4,6 +4,8 @@ import { generateOpenApiDocument, createOpenApiExpressMiddleware } from "trpc-to
 import { apiReference } from "@scalar/express-api-reference";
 import { logger } from "@repo/logger";
 import { serverRouter, createContext } from "@repo/trpc/server";
+import { composeService } from "@repo/trpc/server/services";
+import type ComposeService from "@repo/services/gmail/compose";
 import { parseRateLimitConfig, type RateLimitConfig } from "@repo/services/utils/rate-limit";
 import { env as defaultEnv, type ApiEnv } from "./env";
 import { accessLog, requestId } from "./middleware/request-context";
@@ -14,6 +16,7 @@ import { requireAdmin } from "./middleware/admin";
 import { webhooksRouter } from "./webhooks";
 import { corsairDeliveryRouter } from "./corsair";
 import { CORSAIR_DELIVERY_PATH } from "@repo/services/clients/corsair";
+import { UPLOADS_PATH, uploadsRouter } from "./uploads";
 
 export type AppOptions = {
   env: ApiEnv;
@@ -23,6 +26,8 @@ export type AppOptions = {
    * this must be an admin check (SECURITY §6); without one, production docs stay closed.
    */
   docsAccess?: RequestHandler;
+  /** Tests may pass their own; defaults to the app's ComposeService. */
+  compose?: ComposeService;
 };
 
 const denyDocs: RequestHandler = (_req, res) => {
@@ -77,6 +82,15 @@ export function createApp(options: AppOptions): express.Express {
     app.use("/docs", docsHelmet(production), ...guard, reference);
     logger.debug(`API docs: ${env.BASE_URL}/docs`);
   }
+
+  // Attachments (D85): raw bytes up to 10 MB, its own body parser, before the JSON one.
+  app.use(
+    UPLOADS_PATH,
+    apiHelmet(production),
+    apiCors(env.WEB_URL, ["x-file-name"]),
+    ipRateLimit("ip", rateLimits),
+    uploadsRouter({ compose: options.compose ?? composeService, rateLimits }),
+  );
 
   // Browser-facing API: CORS (WEB_URL only), per-IP safety net, JSON up to 1 MB.
   const browserApi = [

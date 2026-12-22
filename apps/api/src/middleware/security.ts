@@ -47,13 +47,13 @@ export function docsHelmet(production: boolean): RequestHandler {
  * Browser clients only from WEB_URL. Bearer tokens, never cookies, so credentials
  * stay off on both sides (D15). Not used on webhook or Corsair delivery routes.
  */
-export function apiCors(webUrl: string): RequestHandler {
+export function apiCors(webUrl: string, extraHeaders: string[] = []): RequestHandler {
   const allowed = new URL(webUrl).origin;
   return cors({
     // Reflect the origin only when it is exactly WEB_URL's; others get no CORS headers.
     origin: (origin, callback) => callback(null, origin === allowed),
     credentials: false,
-    allowedHeaders: ["authorization", "content-type", "x-trpc-source"],
+    allowedHeaders: ["authorization", "content-type", "x-trpc-source", ...extraHeaders],
     methods: ["GET", "POST", "OPTIONS"],
     maxAge: 600,
   });
