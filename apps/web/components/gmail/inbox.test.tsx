@@ -94,6 +94,14 @@ describe("the inbox list", () => {
     expect(screen.getAllByText(/every message counts as Normal/).length).toBeGreaterThan(0);
   });
 
+  it("ignores a folder that doesn't exist in the address", async () => {
+    twoConversations();
+    await renderApp("/app/inbox?view=spam");
+    expect(await screen.findByRole("heading", { level: 1, name: "Inbox" })).toBeTruthy();
+    await rowFor("Budget for March");
+    expect(api.gmailList.mock.calls.every(([input]) => input.view === "inbox")).toBe(true);
+  });
+
   it("filters by tab", async () => {
     twoConversations();
     const user = userEvent.setup();

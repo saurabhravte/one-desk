@@ -43,16 +43,17 @@ export const VIEW_TITLE: Record<MailView, string> = {
  * Search params for /app/inbox (shared by the list and the thread routes). Both are
  * optional, so plain links to a thread work; no view means the inbox.
  */
-export type InboxSearch = { view?: MailView; label?: string };
+export type InboxSearch = { view?: MailView | undefined; label?: string | undefined };
 
+/**
+ * Both keys are always returned (undefined when missing or invalid): the router spreads
+ * this over the raw address, so a key left out would keep its raw, unchecked value.
+ */
 export function parseInboxSearch(search: Record<string, unknown>): InboxSearch {
   const view = MAIL_VIEWS.includes(search.view as MailView) ? (search.view as MailView) : undefined;
   const label =
     typeof search.label === "string" && /^[A-Za-z0-9_\-:./ ]{1,200}$/.test(search.label)
       ? search.label
       : undefined;
-  return {
-    ...(view && view !== "inbox" ? { view } : {}),
-    ...(label ? { label } : {}),
-  };
+  return { view: view === "inbox" ? undefined : view, label };
 }

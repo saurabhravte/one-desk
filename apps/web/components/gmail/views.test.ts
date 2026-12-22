@@ -3,6 +3,13 @@ import { actionMessage, inverseOf, type MailAction } from "~/hooks/api/gmail";
 import { parseInboxSearch } from "./views";
 
 describe("parseInboxSearch", () => {
+  it("always returns both keys, so the router can't keep a raw, unchecked value", () => {
+    expect(Object.keys(parseInboxSearch({ view: "spam", label: "<x>" })).sort()).toEqual([
+      "label",
+      "view",
+    ]);
+  });
+
   it("keeps known views and safe label ids, and drops the rest", () => {
     expect(parseInboxSearch({})).toEqual({});
     expect(parseInboxSearch({ view: "inbox" })).toEqual({});
