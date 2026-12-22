@@ -29,8 +29,9 @@ vi.mock("@repo/services/clients/clerk", async (importOriginal) => ({
 
 import { setCorsairForTests, type CorsairGateway } from "@repo/services/clients/corsair";
 import { createFakeMailbox } from "@repo/services/fake-corsair";
+import { RecordingQueue, setJobQueue } from "@repo/services/utils/jobs";
 import { connectedAccountsTable } from "@repo/database/schema";
-import { gmailService } from "./services";
+import { composeService, gmailService } from "./services";
 import { createContextFromToken, serverRouter } from "./index";
 import { userService } from "./services";
 import { tRPCContext } from "./trpc";
@@ -333,6 +334,97 @@ describe("signed-in procedures", () => {
     // Inputs are bounded.
     expect((await errorOf(asMe.gmail.archive({ threadIds: ["../etc"] }))).code).toBe("BAD_REQUEST");
     expect((await errorOf(asMe.gmail.archive({ threadIds: [] }))).code).toBe("BAD_REQUEST");
+  });
+
+  it("writing mail: reply, undo, send, and nothing crosses to another person", async () => {
+    const me = await seedUser("user_me");
+    const other = await seedUser("user_other");
+    const asMe = createCaller(createContextFromToken(signTestSessionToken({ sub: "user_me" })));
+    const asOther = createCaller(
+      createContextFromToken(signTestSessionToken({ sub: "user_other" })),
+    );
+    const mailbox = createFakeMailbox({ owner: me.userId });
+    mailbox.add({
+      id: "m1",
+      threadId: "t1",
+      from: "Asha <asha@example.com>",
+      to: "me@gmail.test",
+      subject: "Contract",
+      text: "Please sign",
+      receivedAt: new Date(),
+    });
+    setCorsairForTests({
+      gmail: mailbox.gateway,
+      connectionStatus: vi.fn(async () => ({ gmail: "connected" as const })),
+      createConnectLink: vi.fn(),
+      disconnect: vi.fn(),
+      accountEmail: vi.fn(async () => null),
+      deliveryHandler: vi.fn(),
+    });
+    for (const { userId } of [me, other]) {
+      await systemDb.insert(connectedAccountsTable).values({
+        userId,
+        provider: "gmail",
+        status: "connected",
+        accountEmail: "me@gmail.test",
+        backfilledAt: new Date(),
+      });
+    }
+    await gmailService.importMail(me.userId);
+    const queue = new RecordingQueue({ runsJobs: true });
+    setJobQueue(queue);
+    const messageId = (await asMe.gmail.thread({ threadId: "t1" })).messages[0]!.id;
+
+    const form = await asMe.gmail.composeContext({ mode: "reply", messageId });
+    expect(form).toMatchObject({ subject: "Re: Contract", to: [{ email: "asha@example.com" }] });
+    expect((await errorOf(asOther.gmail.composeContext({ mode: "reply", messageId }))).code).toBe(
+      "NOT_FOUND",
+    );
+
+    // Send, then undo: nothing goes, the draft comes back.
+    const first = await asMe.gmail.send({ ...form, draftId: undefined, body: "Signed." });
+    expect(first.undoSeconds).toBe(10);
+    expect(queue.jobs.at(-1)).toMatchObject({
+      name: "gmail-send",
+      options: { startAfterSeconds: 10 },
+    });
+    expect((await errorOf(asOther.gmail.cancelSend({ actionId: first.actionId }))).code).toBe(
+      "NOT_FOUND",
+    );
+    expect(await asMe.gmail.cancelSend({ actionId: first.actionId })).toEqual({
+      draftId: first.draftId,
+    });
+    expect((await asMe.gmail.drafts()).items.map((d) => d.draftId)).toEqual([first.draftId]);
+    expect((await asOther.gmail.drafts()).items).toEqual([]);
+
+    // Send for real: the job runs when the window ends.
+    const second = await asMe.gmail.send({ ...form, draftId: first.draftId, body: "Signed." });
+    expect(await asMe.gmail.sendStatus({ actionId: second.actionId })).toEqual({
+      status: "pending",
+      message: null,
+    });
+    await composeService.runScheduledSend(
+      me.userId,
+      second.actionId,
+      new Date(Date.parse(second.sendAt) + 1000),
+    );
+    expect((await asMe.gmail.sendStatus({ actionId: second.actionId })).status).toBe("done");
+    expect(mailbox.gateway.sendDraft).toHaveBeenCalledTimes(1);
+    expect(await errorOf(asMe.gmail.cancelSend({ actionId: second.actionId }))).toMatchObject({
+      code: "CONFLICT",
+      message: "Too late to undo. It's already on its way.",
+    });
+
+    // Inputs are bounded and checked.
+    expect((await errorOf(asMe.gmail.send({ to: [{ email: "nope" }] }))).code).toBe("BAD_REQUEST");
+    expect(await errorOf(asMe.gmail.send({ body: "nobody" }))).toMatchObject({
+      code: "BAD_REQUEST",
+      message: "Add at least one person to send this to.",
+    });
+    expect((await errorOf(asMe.gmail.openDraft({ draftId: "../x" }))).code).toBe("BAD_REQUEST");
+    expect(await errorOf(asMe.gmail.createLabel({ name: "  " }))).toMatchObject({
+      code: "BAD_REQUEST",
+    });
   });
 
   it("user.syncTimeZone stores the browser zone and rejects nonsense", async () => {
