@@ -7,8 +7,10 @@ import { Button } from "~/components/ui/button";
 import {
   DropdownMenu,
   DropdownMenuContent,
+  DropdownMenuItem,
   DropdownMenuRadioGroup,
   DropdownMenuRadioItem,
+  DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "~/components/ui/dropdown-menu";
 import { Input } from "~/components/ui/input";
@@ -129,6 +131,11 @@ function FolderMenu({ view }: { view: MailView }) {
             </DropdownMenuRadioItem>
           ))}
         </DropdownMenuRadioGroup>
+        <DropdownMenuSeparator />
+        {/* Drafts live in Gmail and have their own page. */}
+        <DropdownMenuItem onSelect={() => void navigate({ to: "/drafts" })}>
+          Drafts
+        </DropdownMenuItem>
       </DropdownMenuContent>
     </DropdownMenu>
   );

@@ -5,13 +5,16 @@ import {
   Archive,
   ArrowLeft,
   Attachment,
+  ForwardMessage,
   Mail,
   Star,
   StarSolid,
   Trash,
+  Undo,
   WarningTriangle,
 } from "iconoir-react";
 import { useEffect, useRef, useState } from "react";
+import { InlineCompose, type ReplyMode } from "~/components/compose/inline-compose";
 import { PriorityPill } from "~/components/dashboard/dashboard-states";
 import { Button } from "~/components/ui/button";
 import { Skeleton } from "~/components/ui/skeleton";
@@ -33,6 +36,7 @@ export function ThreadView({ threadId, search }: { threadId: string; search: Inb
   const thread = useThread(threadId);
   const act = useMailAction();
   const markedRead = useRef<string | null>(null);
+  const [replying, setReplying] = useState<{ mode: ReplyMode; messageId: string } | null>(null);
 
   useEffect(() => {
     if (thread.data?.isUnread && markedRead.current !== threadId) {
@@ -73,6 +77,10 @@ export function ThreadView({ threadId, search }: { threadId: string; search: Inb
 
   const t = thread.data;
   const run = (action: Parameters<typeof act>[0]) => act(action, [threadId]);
+  const newest = t.messages[t.messages.length - 1];
+  // Reply all only makes sense when the newest message went to more than one person.
+  const manyPeople = newest ? newest.to.length + newest.cc.length > 1 : false;
+  const startReply = (mode: ReplyMode) => newest && setReplying({ mode, messageId: newest.id });
   return (
     <article aria-labelledby="thread-subject" className="flex min-h-full flex-col">
       <div
@@ -84,6 +92,9 @@ export function ThreadView({ threadId, search }: { threadId: string; search: Inb
           <Link to="/inbox" search={search} aria-label="Back to the list">
             <ArrowLeft aria-hidden />
           </Link>
+        </Button>
+        <Button variant="ghost" size="icon" aria-label="Reply" onClick={() => startReply("reply")}>
+          <Undo aria-hidden />
         </Button>
         {t.isTrashed ? (
           <Button variant="ghost" onClick={() => run({ kind: "restore" })}>
@@ -151,11 +162,36 @@ export function ThreadView({ threadId, search }: { threadId: string; search: Inb
         ) : null}
       </header>
 
-      <ol className="flex flex-col gap-3 px-6 pb-10">
+      <ol className="flex flex-col gap-3 px-6">
         {t.messages.map((m, i) => (
           <MessageCard key={m.id} message={m} startOpen={i === t.messages.length - 1} />
         ))}
       </ol>
+
+      <div className="flex flex-col gap-3 px-6 pt-4 pb-10">
+        {replying ? (
+          <InlineCompose
+            key={`${replying.mode}-${replying.messageId}`}
+            mode={replying.mode}
+            messageId={replying.messageId}
+            onClose={() => setReplying(null)}
+          />
+        ) : newest ? (
+          <div role="group" aria-label="Answer" className="flex flex-wrap gap-2">
+            <Button variant="outline" onClick={() => startReply("reply")}>
+              <Undo aria-hidden /> Reply
+            </Button>
+            {manyPeople ? (
+              <Button variant="outline" onClick={() => startReply("replyAll")}>
+                <Undo aria-hidden /> Reply all
+              </Button>
+            ) : null}
+            <Button variant="outline" onClick={() => startReply("forward")}>
+              <ForwardMessage aria-hidden /> Forward
+            </Button>
+          </div>
+        ) : null}
+      </div>
     </article>
   );
 }

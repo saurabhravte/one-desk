@@ -25,7 +25,8 @@ describe("deep links under /app", () => {
   it.each([
     ["/app", "Good morning, Priya"],
     ["/app/inbox", "Inbox"],
-    ["/app/compose", "Write an email"],
+    ["/app/compose", "New message"],
+    ["/app/drafts", "Drafts"],
     ["/app/calendar", "Calendar"],
     ["/app/integrations", "Connect apps"],
     ["/app/ai", "Assistant"],
@@ -51,6 +52,18 @@ describe("deep links under /app", () => {
   it("validates search params", async () => {
     await at("/app/search?q=%20invoice%20&junk=1");
     expect(await screen.findByText("You searched for “invoice”.")).toBeTruthy();
+  });
+
+  it("opens a draft from its link", async () => {
+    await at("/app/compose?draft=r-123");
+    expect(await screen.findByRole("heading", { level: 1, name: "New message" })).toBeTruthy();
+    expect(api.openDraft).toHaveBeenCalledWith({ draftId: "r-123" });
+  });
+
+  it("ignores a draft id that isn't one", async () => {
+    await at("/app/compose?draft=..%2Fetc");
+    expect(await screen.findByRole("heading", { level: 1, name: "New message" })).toBeTruthy();
+    expect(api.openDraft).not.toHaveBeenCalled();
   });
 
   it("shows a friendly page for an unknown address", async () => {

@@ -13,6 +13,7 @@ import { Route as IndexRouteImport } from "./routes/index";
 import { Route as AiRouteImport } from "./routes/ai";
 import { Route as CalendarRouteImport } from "./routes/calendar";
 import { Route as ComposeRouteImport } from "./routes/compose";
+import { Route as DraftsRouteImport } from "./routes/drafts";
 import { Route as HistoryRouteImport } from "./routes/history";
 import { Route as InboxRouteRouteImport } from "./routes/inbox/route";
 import { Route as RequestsRouteImport } from "./routes/requests";
@@ -43,6 +44,11 @@ const CalendarRoute = CalendarRouteImport.update({
 const ComposeRoute = ComposeRouteImport.update({
   id: "/compose",
   path: "/compose",
+  getParentRoute: () => rootRouteImport,
+} as any);
+const DraftsRoute = DraftsRouteImport.update({
+  id: "/drafts",
+  path: "/drafts",
   getParentRoute: () => rootRouteImport,
 } as any);
 const HistoryRoute = HistoryRouteImport.update({
@@ -107,6 +113,7 @@ export interface FileRoutesByFullPath {
   "/ai": typeof AiRoute;
   "/calendar": typeof CalendarRoute;
   "/compose": typeof ComposeRoute;
+  "/drafts": typeof DraftsRoute;
   "/history": typeof HistoryRoute;
   "/requests": typeof RequestsRoute;
   "/search": typeof SearchRoute;
@@ -123,6 +130,7 @@ export interface FileRoutesByTo {
   "/ai": typeof AiRoute;
   "/calendar": typeof CalendarRoute;
   "/compose": typeof ComposeRoute;
+  "/drafts": typeof DraftsRoute;
   "/history": typeof HistoryRoute;
   "/requests": typeof RequestsRoute;
   "/search": typeof SearchRoute;
@@ -141,6 +149,7 @@ export interface FileRoutesById {
   "/ai": typeof AiRoute;
   "/calendar": typeof CalendarRoute;
   "/compose": typeof ComposeRoute;
+  "/drafts": typeof DraftsRoute;
   "/history": typeof HistoryRoute;
   "/requests": typeof RequestsRoute;
   "/search": typeof SearchRoute;
@@ -155,54 +164,57 @@ export interface FileRoutesById {
 export interface FileRouteTypes {
   fileRoutesByFullPath: FileRoutesByFullPath;
   fullPaths:
-    | "/"
-    | "/inbox"
-    | "/ai"
-    | "/calendar"
-    | "/compose"
-    | "/history"
-    | "/requests"
-    | "/search"
-    | "/inbox/$threadId"
-    | "/integrations/return"
-    | "/settings/ai-key"
-    | "/settings/billing"
-    | "/inbox/"
-    | "/integrations/"
-    | "/settings/";
+  | "/"
+  | "/inbox"
+  | "/ai"
+  | "/calendar"
+  | "/compose"
+  | "/drafts"
+  | "/history"
+  | "/requests"
+  | "/search"
+  | "/inbox/$threadId"
+  | "/integrations/return"
+  | "/settings/ai-key"
+  | "/settings/billing"
+  | "/inbox/"
+  | "/integrations/"
+  | "/settings/";
   fileRoutesByTo: FileRoutesByTo;
   to:
-    | "/"
-    | "/ai"
-    | "/calendar"
-    | "/compose"
-    | "/history"
-    | "/requests"
-    | "/search"
-    | "/inbox/$threadId"
-    | "/integrations/return"
-    | "/settings/ai-key"
-    | "/settings/billing"
-    | "/inbox"
-    | "/integrations"
-    | "/settings";
+  | "/"
+  | "/ai"
+  | "/calendar"
+  | "/compose"
+  | "/drafts"
+  | "/history"
+  | "/requests"
+  | "/search"
+  | "/inbox/$threadId"
+  | "/integrations/return"
+  | "/settings/ai-key"
+  | "/settings/billing"
+  | "/inbox"
+  | "/integrations"
+  | "/settings";
   id:
-    | "__root__"
-    | "/"
-    | "/inbox"
-    | "/ai"
-    | "/calendar"
-    | "/compose"
-    | "/history"
-    | "/requests"
-    | "/search"
-    | "/inbox/$threadId"
-    | "/integrations/return"
-    | "/settings/ai-key"
-    | "/settings/billing"
-    | "/inbox/"
-    | "/integrations/"
-    | "/settings/";
+  | "__root__"
+  | "/"
+  | "/inbox"
+  | "/ai"
+  | "/calendar"
+  | "/compose"
+  | "/drafts"
+  | "/history"
+  | "/requests"
+  | "/search"
+  | "/inbox/$threadId"
+  | "/integrations/return"
+  | "/settings/ai-key"
+  | "/settings/billing"
+  | "/inbox/"
+  | "/integrations/"
+  | "/settings/";
   fileRoutesById: FileRoutesById;
 }
 export interface RootRouteChildren {
@@ -211,6 +223,7 @@ export interface RootRouteChildren {
   AiRoute: typeof AiRoute;
   CalendarRoute: typeof CalendarRoute;
   ComposeRoute: typeof ComposeRoute;
+  DraftsRoute: typeof DraftsRoute;
   HistoryRoute: typeof HistoryRoute;
   RequestsRoute: typeof RequestsRoute;
   SearchRoute: typeof SearchRoute;
@@ -249,6 +262,13 @@ declare module "@tanstack/react-router" {
       path: "/compose";
       fullPath: "/compose";
       preLoaderRoute: typeof ComposeRouteImport;
+      parentRoute: typeof rootRouteImport;
+    };
+    "/drafts": {
+      id: "/drafts";
+      path: "/drafts";
+      fullPath: "/drafts";
+      preLoaderRoute: typeof DraftsRouteImport;
       parentRoute: typeof rootRouteImport;
     };
     "/history": {
@@ -351,6 +371,7 @@ const rootRouteChildren: RootRouteChildren = {
   AiRoute: AiRoute,
   CalendarRoute: CalendarRoute,
   ComposeRoute: ComposeRoute,
+  DraftsRoute: DraftsRoute,
   HistoryRoute: HistoryRoute,
   RequestsRoute: RequestsRoute,
   SearchRoute: SearchRoute,

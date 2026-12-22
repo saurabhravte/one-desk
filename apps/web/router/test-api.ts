@@ -3,6 +3,7 @@
  * factories import this file, and anything that imported the app here would loop.
  */
 import { vi } from "vitest";
+import type { RouterInputs, RouterOutputs } from "@repo/trpc/client";
 import type { DashboardSummary } from "~/lib/dashboard-types";
 import type { Conversation, ConversationPage, MailThread, MailView } from "~/hooks/api/gmail";
 import type { IntegrationsOverview } from "~/hooks/api/integrations";
@@ -228,6 +229,65 @@ export function fakeSessions() {
 }
 
 /** The fake API the current test renders against (read by the mocked hooks). */
+type ComposeState = RouterOutputs["gmail"]["openDraft"];
+type ComposeFields = RouterInputs["gmail"]["send"];
+
+/** What composeContext gives back in tests: a reply to Asha's "Budget for March". */
+export function fakeComposeState(overrides: Partial<ComposeState> = {}): ComposeState {
+  const mode = overrides.mode ?? "reply";
+  return {
+    draftId: null,
+    mode,
+    threading:
+      mode === "forward"
+        ? null
+        : { threadId: "t_budget", inReplyTo: "<m1@mail.test>", references: ["<m1@mail.test>"] },
+    to: mode === "forward" ? [] : [{ email: "asha@example.com", name: "Asha Rao" }],
+    cc: mode === "replyAll" ? [{ email: "karan@example.com", name: "Karan" }] : [],
+    bcc: [],
+    subject: mode === "forward" ? "Fwd: Budget for March" : "Re: Budget for March",
+    body: "\n\nOn 21 Dec 2026, 10:00, Asha Rao <asha@example.com> wrote:\n> Full body",
+    attachments:
+      mode === "forward"
+        ? [
+          {
+            id: "0b3f8a5e-0000-4000-8000-000000000001",
+            filename: "budget.pdf",
+            mimeType: "application/pdf",
+            size: 48_213,
+          },
+        ]
+        : [],
+    leftOut: mode === "forward" ? ["video.mov"] : [],
+    ...overrides,
+  };
+}
+
+const composeDefaults = {
+  composeContext: async (input: { mode: "reply" | "replyAll" | "forward"; messageId: string }) =>
+    fakeComposeState({ mode: input.mode }),
+  saveDraft: async (fields: ComposeFields) => ({ draftId: fields.draftId ?? "r-draft-1" }),
+  drafts: async () => ({
+    items: [] as RouterOutputs["gmail"]["drafts"]["items"],
+  }),
+  openDraft: async (input: { draftId: string }) =>
+    fakeComposeState({ draftId: input.draftId, mode: "new", threading: null }),
+  discardDraft: async () => ({ count: 1 }),
+  removeUploads: async (input: { ids: string[] }) => ({ count: input.ids.length }),
+  send: async (fields: ComposeFields) => ({
+    actionId: "6a1f0c2e-0000-4000-8000-0000000000ac",
+    draftId: fields.draftId ?? "r-draft-1",
+    sendAt: new Date(Date.now() + 10_000).toISOString(),
+    undoSeconds: 10,
+  }),
+  cancelSend: async () => ({ draftId: "r-draft-1" }),
+  sendStatus: async () => ({
+    status: "done" as "pending" | "running" | "done" | "cancelled" | "failed",
+    message: null as string | null,
+  }),
+  createLabel: async (input: { name: string }) => ({ id: "Label_9", name: input.name, unread: 0 }),
+};
+
 export const api = {
   me: vi.fn(async () => ({
     sessionId: "sess_1",
@@ -284,6 +344,22 @@ export const api = {
   ),
   touch: vi.fn(async () => ({ ok: true as const })),
   syncTimeZone: vi.fn(async ({ timeZone }: { timeZone: string }) => ({ timeZone, changed: false })),
+  composeContext: vi.fn(composeDefaults.composeContext),
+  saveDraft: vi.fn(composeDefaults.saveDraft),
+  drafts: vi.fn(composeDefaults.drafts),
+  openDraft: vi.fn(composeDefaults.openDraft),
+  discardDraft: vi.fn<
+    (input: { draftId: string; attachmentIds: string[] }) => Promise<{ count: number }>
+  >(composeDefaults.discardDraft),
+  removeUploads: vi.fn(composeDefaults.removeUploads),
+  send: vi.fn(composeDefaults.send),
+  cancelSend: vi.fn<(input: { actionId: string }) => Promise<{ draftId: string }>>(
+    composeDefaults.cancelSend,
+  ),
+  sendStatus: vi.fn<(input: { actionId: string }) => ReturnType<typeof composeDefaults.sendStatus>>(
+    composeDefaults.sendStatus,
+  ),
+  createLabel: vi.fn(composeDefaults.createLabel),
 };
 
 function options(key: string, queryFn: () => Promise<unknown>) {
@@ -326,6 +402,7 @@ export const fakeTrpc = {
     list: procedure("gmail.list", (input: { view?: MailView }) => api.gmailList(input)),
     thread: procedure("gmail.thread", (input: { threadId: string }) => api.gmailThread(input)),
     labels: procedure("gmail.labels", () => api.gmailLabels()),
+    drafts: procedure("gmail.drafts", () => api.drafts()),
   },
   integrations: { list: { queryOptions: options("integrations.list", () => api.integrations()) } },
 } as unknown as RouterContext["trpc"];
@@ -355,6 +432,19 @@ export const fakeClient = {
     setLabel: change<{ labelId: string; on: boolean }>("setLabel", (c, i) =>
       withLabel(c, i.labelId, i.on),
     ),
+    composeContext: {
+      mutate: (input: Parameters<typeof api.composeContext>[0]) => api.composeContext(input),
+    },
+    saveDraft: { mutate: (input: ComposeFields) => api.saveDraft(input) },
+    openDraft: { mutate: (input: { draftId: string }) => api.openDraft(input) },
+    discardDraft: {
+      mutate: (input: { draftId: string; attachmentIds: string[] }) => api.discardDraft(input),
+    },
+    removeUploads: { mutate: (input: { ids: string[] }) => api.removeUploads(input) },
+    send: { mutate: (input: ComposeFields) => api.send(input) },
+    cancelSend: { mutate: (input: { actionId: string }) => api.cancelSend(input) },
+    sendStatus: { query: (input: { actionId: string }) => api.sendStatus(input) },
+    createLabel: { mutate: (input: { name: string }) => api.createLabel(input) },
   },
   user: {
     dismissChecklist: { mutate: () => api.dismissChecklist() },
@@ -372,6 +462,7 @@ export const trpcClientMock = {
 /** For vi.mock("@clerk/nextjs", …) in tests that render the app layout. */
 export const clerkMock = {
   useClerk: () => ({ signOut: api.signOut }),
+  useAuth: () => ({ getToken: async () => "test-token" }),
 };
 
 export function resetApi() {
@@ -408,6 +499,14 @@ export function resetApi() {
     api.gmailAction,
   ]) {
     fn.mockClear();
+  }
+  for (const [name, impl] of Object.entries(composeDefaults)) {
+    const fn = api[name as keyof typeof composeDefaults] as unknown as {
+      mockReset: () => void;
+      mockImplementation: (f: unknown) => void;
+    };
+    fn.mockReset();
+    fn.mockImplementation(impl);
   }
   setMailbox([]);
 }

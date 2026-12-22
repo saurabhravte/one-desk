@@ -15,6 +15,7 @@ import { fakeTrpc } from "./test-api";
 
 export {
   api,
+  fakeComposeState,
   fakeConversation,
   fakeIntegrations,
   fakeSessions,
