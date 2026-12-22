@@ -1,21 +1,24 @@
 /**
  * The job runner (D81) against the test database with the real pg-boss: jobs queued
- * through the services' interface run their handler, one at a time per person, and
- * bad job data never reaches a handler.
+ * through the services' interface run their handler, one at a time per person, a
+ * delayed send waits for its undo window, and bad job data never reaches a handler.
  */
 import { randomUUID } from "node:crypto";
-import { enqueueJob, RecordingQueue, setJobQueue } from "@repo/services/utils/jobs";
+import { enqueueJob, getJobQueue, RecordingQueue, setJobQueue } from "@repo/services/utils/jobs";
 import type { PgBoss } from "pg-boss";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { startJobs } from "./jobs";
 
 const handler = vi.fn<(data: { userId: string }) => Promise<void>>(async () => undefined);
+const send = vi.fn<(data: { userId: string; actionId: string }) => Promise<void>>(
+  async () => undefined,
+);
 let boss: PgBoss;
 
 beforeAll(async () => {
   boss = await startJobs({
     connectionString: process.env.DATABASE_SYSTEM_URL!,
-    handlers: { "gmail-import": handler },
+    handlers: { "gmail-import": handler, "gmail-send": send },
     pollingIntervalSeconds: 0.5,
   });
 }, 30_000);
@@ -49,8 +52,26 @@ describe("background jobs", () => {
     expect(second).toBeNull();
   });
 
-  it("refuses job data that isn't just a person's id", async () => {
-    await expect(enqueueJob("gmail-import", { userId: "not-a-uuid" })).resolves.toBeUndefined();
+  it("says it runs jobs, so sends can be scheduled", () => {
+    expect(getJobQueue().runsJobs).toBe(true);
+  });
+
+  it("holds a send until its undo window has passed", async () => {
+    const data = { userId: randomUUID(), actionId: randomUUID() };
+    const queuedAt = Date.now();
+    await enqueueJob("gmail-send", data, {
+      startAfterSeconds: 2,
+      singletonKey: `gmail-send:${data.actionId}`,
+    });
+    await vi.waitFor(() => expect(send).toHaveBeenCalledWith(data), { timeout: 15_000 });
+    expect(Date.now() - queuedAt).toBeGreaterThanOrEqual(1_900);
+  }, 20_000);
+
+  it("refuses job data that isn't just ids", async () => {
+    await expect(enqueueJob("gmail-import", { userId: "not-a-uuid" })).resolves.toBe(false);
+    await expect(
+      enqueueJob("gmail-send", { userId: randomUUID(), actionId: "../x" }),
+    ).resolves.toBe(false);
     await new Promise((r) => setTimeout(r, 1500));
     expect(handler).not.toHaveBeenCalledWith({ userId: "not-a-uuid" });
   });

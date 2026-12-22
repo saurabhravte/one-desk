@@ -144,3 +144,137 @@ export const syncOutputSchema = z.object({
 export type SyncOutput = z.infer<typeof syncOutputSchema>;
 
 export const actionResultSchema = z.object({ count: z.number().int().nonnegative() });
+
+// ── compose (T3.2 send/reply/forward/drafts, T3.3 undo-send, T3.6) ─────────────
+
+/** Gmail draft ids look like "r-1234…". */
+export const draftIdSchema = z
+  .string()
+  .min(1)
+  .max(128)
+  .regex(/^[A-Za-z0-9_-]+$/);
+
+/** A Message-ID header value, angle brackets included. */
+const messageIdHeaderSchema = z
+  .string()
+  .max(998)
+  .regex(/^<[^\s<>]+>$/);
+
+/** A recipient as typed in compose. */
+export const recipientSchema = z.object({
+  email: z.email().max(254),
+  name: z.string().trim().max(200).default(""),
+});
+export type Recipient = z.infer<typeof recipientSchema>;
+const recipientsSchema = z.array(recipientSchema).max(100).default([]);
+
+export const composeModes = ["new", "reply", "replyAll", "forward"] as const;
+export const composeModeSchema = z.enum(composeModes);
+export type ComposeMode = z.infer<typeof composeModeSchema>;
+
+/**
+ * Where a reply sits in its conversation. Worked out by the server (composeContext,
+ * getDraft) and sent back unchanged with each save; it only shapes the sender's own
+ * message, and every part is pattern-checked.
+ */
+export const threadingSchema = z.object({
+  threadId: threadIdSchema,
+  inReplyTo: messageIdHeaderSchema.nullable(),
+  references: z.array(messageIdHeaderSchema).max(50),
+});
+export type Threading = z.infer<typeof threadingSchema>;
+
+/** An attachment waiting in mail_uploads. */
+export const uploadSchema = z.object({
+  id: z.uuid(),
+  filename: z.string(),
+  mimeType: z.string(),
+  size: z.number().int().nonnegative(),
+});
+export type Upload = z.infer<typeof uploadSchema>;
+
+/** Everything in the compose form. Plain text only, like everything OneDesk shows. */
+export const composeInputSchema = z.object({
+  /** Set once the draft exists in Gmail (after the first save). */
+  draftId: draftIdSchema.optional(),
+  mode: composeModeSchema.default("new"),
+  threading: threadingSchema.nullable().default(null),
+  to: recipientsSchema,
+  cc: recipientsSchema,
+  bcc: recipientsSchema,
+  subject: z.string().max(998).default(""),
+  body: z.string().max(200_000).default(""),
+  attachmentIds: z.array(z.uuid()).max(20).default([]),
+});
+export type ComposeInput = z.input<typeof composeInputSchema>;
+export type ComposeFields = z.output<typeof composeInputSchema>;
+
+/** The compose form filled in: a reply/forward to start from, or a saved draft. */
+export const composeStateSchema = z.object({
+  draftId: draftIdSchema.nullable(),
+  mode: composeModeSchema,
+  threading: threadingSchema.nullable(),
+  to: z.array(recipientSchema),
+  cc: z.array(recipientSchema),
+  bcc: z.array(recipientSchema),
+  subject: z.string(),
+  body: z.string(),
+  attachments: z.array(uploadSchema),
+  /** Files that couldn't come along (over the size limit), by name. */
+  leftOut: z.array(z.string()),
+});
+export type ComposeState = z.infer<typeof composeStateSchema>;
+
+export const composeContextInputSchema = z.object({
+  mode: z.enum(["reply", "replyAll", "forward"]),
+  /** emails.id of the message being answered or forwarded. */
+  messageId: z.uuid(),
+});
+
+export const draftInputSchema = z.object({ draftId: draftIdSchema });
+export const deleteDraftInputSchema = draftInputSchema.extend({
+  /** Attachments of the draft that can go now. */
+  attachmentIds: z.array(z.uuid()).max(20).default([]),
+});
+
+export const saveDraftOutputSchema = z.object({ draftId: draftIdSchema });
+
+export const draftSummarySchema = z.object({
+  draftId: z.string(),
+  subject: z.string(),
+  /** Who it's to, as shown in the list ("Asha Rao, Karan"). */
+  to: z.string(),
+  snippet: z.string(),
+  updatedAt: z.iso.datetime(),
+});
+export const draftsOutputSchema = z.object({ items: z.array(draftSummarySchema) });
+export type DraftSummary = z.infer<typeof draftSummarySchema>;
+
+export const sendOutputSchema = z.object({
+  actionId: z.uuid(),
+  draftId: draftIdSchema,
+  /** When it actually goes, unless undone first. */
+  sendAt: z.iso.datetime(),
+  undoSeconds: z.number().int().min(0).max(30),
+});
+export type SendOutput = z.infer<typeof sendOutputSchema>;
+
+export const sendActionInputSchema = z.object({ actionId: z.uuid() });
+export const cancelSendOutputSchema = z.object({ draftId: draftIdSchema });
+
+export const sendStatuses = ["pending", "running", "done", "cancelled", "failed"] as const;
+export const sendStatusSchema = z.object({
+  status: z.enum(sendStatuses),
+  /** Plain words when it failed. */
+  message: z.string().nullable(),
+});
+export type SendStatus = z.infer<typeof sendStatusSchema>;
+
+export const createLabelInputSchema = z.object({
+  name: z
+    .string()
+    .trim()
+    .min(1, "Give the label a name.")
+    .max(100)
+    .refine((n) => !/^\/|\/$|[\x00-\x1f]/.test(n), "Label names can't start or end with /."),
+});

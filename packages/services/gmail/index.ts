@@ -15,6 +15,7 @@ import type IntegrationsService from "../integrations";
 import { withUserTx } from "../utils/db-context";
 import {
   AppError,
+  ConflictError,
   IntegrationNotConnectedError,
   UpstreamError,
   ValidationError,
@@ -294,6 +295,29 @@ export default class GmailService {
     return { imported };
   }
 
+  /** Saves messages OneDesk sent, so they show in Sent right away (compose). */
+  async saveMessages(userId: string, accountId: string, messages: ParsedMessage[]) {
+    await withUserTx(userId, (tx) => this.upsert(tx, userId, accountId, messages));
+  }
+
+  /** A new Gmail label (the label menu's "New label"). */
+  async createLabel(
+    userId: string,
+    name: string,
+  ): Promise<{ id: string; name: string; unread: number }> {
+    const { gateway } = await this.requireGmail(userId);
+    try {
+      const label = await this.call(userId, () => gateway.gmail.createLabel(userId, name));
+      if (!label.id) throw new UpstreamError("Gmail");
+      return { id: label.id, name: label.name ?? name, unread: 0 };
+    } catch (error) {
+      if (error instanceof UpstreamError && httpStatus(error.cause) === 409) {
+        throw new ConflictError("label exists", "You already have a label with that name.");
+      }
+      throw error;
+    }
+  }
+
   /** Removes OneDesk's copies of someone's mail (Gmail disconnected, D82). */
   async forget(tx: Tx, userId: string): Promise<void> {
     await tx.delete(emailsTable).where(eq(emailsTable.userId, userId));
@@ -380,9 +404,8 @@ export default class GmailService {
     return account;
   }
 
-  private async requireGmail(
-    userId: string,
-  ): Promise<{ account: Account; gateway: CorsairGateway }> {
+  /** Gmail's connection and the gateway, or "Connect Gmail first". Also used by compose. */
+  async requireGmail(userId: string): Promise<{ account: Account; gateway: CorsairGateway }> {
     const gateway = this.corsair();
     const account = await withUserTx(userId, (tx) => this.account(tx, userId));
     if (
@@ -395,8 +418,8 @@ export default class GmailService {
     return { account, gateway };
   }
 
-  /** Runs Gmail calls, turning Corsair's errors into ours. */
-  private async call<T>(userId: string, fn: () => Promise<T>): Promise<T> {
+  /** Runs Gmail calls, turning Corsair's errors into ours. Also used by compose. */
+  async call<T>(userId: string, fn: () => Promise<T>): Promise<T> {
     try {
       return await fn();
     } catch (error) {
@@ -832,6 +855,12 @@ async function mapLimit<T, R>(
     }),
   );
   return out;
+}
+
+/** The HTTP status a Gmail/Corsair error carries, if any. */
+export function httpStatus(error: unknown): number | undefined {
+  const status = (error as { status?: unknown } | null)?.status;
+  return typeof status === "number" ? status : undefined;
 }
 
 function errorName(error: unknown): string {

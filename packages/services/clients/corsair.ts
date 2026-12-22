@@ -12,8 +12,14 @@
  * - plugins in `cautious` mode, so actions people start themselves (Archive, Mark
  *   read, …) run; anything the AI assistant does goes through `runAsAgent`, which
  *   tightens to `strict` (writes need approval, destructive denied). Corsair always
- *   keeps the stricter of the two modes (D80).
+ *   keeps the stricter of the two modes (D80);
+ * - one override: `drafts.delete` (destructive) is allowed, for the Discard button.
+ *   Under `runAsAgent` Corsair combines it with strict's "deny" and keeps the
+ *   stricter, so the assistant still can't delete drafts (D83);
+ * - a file sink keeps attachments over Corsair's 700 KB inline limit in memory for
+ *   the moment it takes to read them (forwarding, reopening a draft).
  */
+import { randomUUID } from "node:crypto";
 import { getCorsairPool } from "@repo/database";
 import {
   AuthMissingError,
@@ -25,6 +31,7 @@ import {
 } from "corsair";
 import { gmail } from "@corsair-dev/gmail";
 import { googlecalendar } from "@corsair-dev/googlecalendar";
+import { FILE_OUTPUT_MAX_BYTES, setFileSink, type FileOutput } from "corsair/http";
 import { env } from "../env";
 
 /** Corsair plugin ids we register. */
@@ -54,6 +61,11 @@ export type GmailApiPart = {
   body?: { attachmentId?: string; size?: number; data?: string };
   parts?: GmailApiPart[];
 };
+/** A draft as Gmail knows it. */
+export type GmailDraftRef = { draftId: string; messageId: string; threadId: string | null };
+/** A downloaded attachment. */
+export type GmailFile = { data: Buffer; mimeType: string; filename: string };
+
 export type GmailApiLabel = {
   id?: string;
   name?: string;
@@ -68,8 +80,16 @@ export interface GmailGateway {
     tenantId: string,
     options: { q?: string; labelIds?: string[]; maxResults?: number; pageToken?: string },
   ): Promise<{ ids: { id: string; threadId: string }[]; nextPageToken: string | null }>;
-  /** `metadata`: headers + labels + snippet (imports); `full`: with the body (thread view). */
-  getMessage(tenantId: string, id: string, format: "metadata" | "full"): Promise<GmailApiMessage>;
+  /**
+   * `metadata`: headers + labels + snippet (imports; `headers` picks which, default
+   * GMAIL_METADATA_HEADERS); `full`: with the body (thread view).
+   */
+  getMessage(
+    tenantId: string,
+    id: string,
+    format: "metadata" | "full",
+    headers?: string[],
+  ): Promise<GmailApiMessage>;
   getThread(tenantId: string, threadId: string): Promise<GmailApiMessage[]>;
   /** Adds/removes labels on up to 1,000 messages in one call. */
   modifyMessages(tenantId: string, ids: string[], add: string[], remove: string[]): Promise<void>;
@@ -78,6 +98,28 @@ export interface GmailGateway {
   trashThread(tenantId: string, threadId: string): Promise<void>;
   untrashThread(tenantId: string, threadId: string): Promise<void>;
   listLabels(tenantId: string): Promise<GmailApiLabel[]>;
+  createLabel(tenantId: string, name: string): Promise<GmailApiLabel>;
+  listDrafts(
+    tenantId: string,
+    options: { maxResults: number; pageToken?: string },
+  ): Promise<{ drafts: { draftId: string; messageId: string }[]; nextPageToken: string | null }>;
+  getDraft(
+    tenantId: string,
+    draftId: string,
+    format: "metadata" | "full",
+  ): Promise<{ draftId: string; message: GmailApiMessage }>;
+  /** `raw` is the whole message, base64url (utils/mime.ts). */
+  createDraft(tenantId: string, raw: string, threadId?: string): Promise<GmailDraftRef>;
+  updateDraft(
+    tenantId: string,
+    draftId: string,
+    raw: string,
+    threadId?: string,
+  ): Promise<GmailDraftRef>;
+  deleteDraft(tenantId: string, draftId: string): Promise<void>;
+  /** Sends the draft as it is in Gmail; the draft is gone afterwards. */
+  sendDraft(tenantId: string, draftId: string): Promise<{ id: string; threadId: string }>;
+  getAttachment(tenantId: string, messageId: string, partId: string): Promise<GmailFile>;
 }
 
 /** Headers the import asks Gmail for (format "metadata"). */
@@ -120,14 +162,19 @@ export const CORSAIR_DELIVERY_PATH = "/api/corsair";
 export type CorsairSecrets = { kek: string; projectApiKey: string; signingSecret: string };
 
 function build(secrets: CorsairSecrets) {
+  installAttachmentSink();
   // D80: our own UI actions are allowed; the assistant is tightened with runAsAgent.
   const cautious = { permissions: { mode: "cautious" as const } };
+  // D83: Discard (drafts.delete) for people; still denied under runAsAgent.
+  const gmailPermissions = {
+    permissions: { mode: "cautious" as const, overrides: { "drafts.delete": "allow" as const } },
+  };
   return createCorsair({
     multiTenancy: true,
     database: getCorsairPool(),
     kek: secrets.kek,
     encryptDataAtRest: true,
-    plugins: [gmail(cautious), googlecalendar(cautious)],
+    plugins: [gmail(gmailPermissions), googlecalendar(cautious)],
     permissions: { mode: "asynchronous", timeout: "15m", onTimeout: "deny" },
     hub: {
       projectApiKey: secrets.projectApiKey,
@@ -162,12 +209,12 @@ function gatewayFor(corsair: CorsairInstance): CorsairGateway {
         nextPageToken: res.nextPageToken ?? null,
       };
     },
-    async getMessage(tenantId, id, format) {
+    async getMessage(tenantId, id, format, headers = GMAIL_METADATA_HEADERS) {
       return mail(tenantId).messages.get({
         userId: "me",
         id,
         format,
-        ...(format === "metadata" ? { metadataHeaders: GMAIL_METADATA_HEADERS } : {}),
+        ...(format === "metadata" ? { metadataHeaders: headers } : {}),
       });
     },
     async getThread(tenantId, threadId) {
@@ -202,6 +249,60 @@ function gatewayFor(corsair: CorsairInstance): CorsairGateway {
     async listLabels(tenantId) {
       return (await mail(tenantId).labels.list({ userId: "me" })).labels ?? [];
     },
+    async createLabel(tenantId, name) {
+      return mail(tenantId).labels.create({
+        userId: "me",
+        label: { name, labelListVisibility: "labelShow", messageListVisibility: "show" },
+      });
+    },
+    async listDrafts(tenantId, { maxResults, pageToken }) {
+      const res = await mail(tenantId).drafts.list({
+        userId: "me",
+        maxResults,
+        ...(pageToken ? { pageToken } : {}),
+      });
+      return {
+        drafts: (res.drafts ?? []).flatMap((d) =>
+          d.id && d.message?.id ? [{ draftId: d.id, messageId: d.message.id }] : [],
+        ),
+        nextPageToken: res.nextPageToken ?? null,
+      };
+    },
+    async getDraft(tenantId, draftId, format) {
+      const draft = await mail(tenantId).drafts.get({ userId: "me", id: draftId, format });
+      return { draftId: draft.id ?? draftId, message: draft.message ?? {} };
+    },
+    async createDraft(tenantId, raw, threadId) {
+      const draft = await mail(tenantId).drafts.create({
+        userId: "me",
+        draft: { message: { raw, ...(threadId ? { threadId } : {}) } },
+      });
+      return draftRef(draft);
+    },
+    async updateDraft(tenantId, draftId, raw, threadId) {
+      const draft = await mail(tenantId).drafts.update({
+        userId: "me",
+        id: draftId,
+        draft: { message: { raw, ...(threadId ? { threadId } : {}) } },
+      });
+      return draftRef(draft, draftId);
+    },
+    async deleteDraft(tenantId, draftId) {
+      await mail(tenantId).drafts.delete({ userId: "me", id: draftId });
+    },
+    async sendDraft(tenantId, draftId) {
+      const sent = await mail(tenantId).drafts.send({ userId: "me", id: draftId });
+      if (!sent.id) throw new Error("Gmail sent the draft but returned no message id");
+      return { id: sent.id, threadId: sent.threadId ?? sent.id };
+    },
+    async getAttachment(tenantId, messageId, partId) {
+      const file = await mail(tenantId).messages.getAttachment({
+        userId: "me",
+        messageId,
+        partId,
+      });
+      return { ...fileBytes(file), mimeType: file.contentType, filename: file.filename ?? "" };
+    },
   };
 
   return {
@@ -235,6 +336,55 @@ function gatewayFor(corsair: CorsairInstance): CorsairGateway {
       return toExpressHandler(corsair, { basePath: CORSAIR_DELIVERY_PATH });
     },
   };
+}
+
+function draftRef(
+  draft: { id?: string; message?: { id?: string; threadId?: string } },
+  fallbackId?: string,
+): GmailDraftRef {
+  const draftId = draft.id ?? fallbackId;
+  if (!draftId || !draft.message?.id) throw new Error("Gmail returned a draft without ids");
+  return { draftId, messageId: draft.message.id, threadId: draft.message.threadId ?? null };
+}
+
+// ── attachments over Corsair's inline limit ──────────────────────────────────
+
+/** How long sunk bytes wait to be picked up (they're read right after the call). */
+const SINK_TTL_MS = 60_000;
+const SINK_PREFIX = "onedesk-sink:";
+const sunk = new Map<string, { data: Buffer; expires: number }>();
+let sinkInstalled = false;
+
+/**
+ * Corsair returns at most 700 KB of a downloaded file inline; bigger files go to the
+ * host's sink, which gets the bytes and returns an id (corsair/http setFileSink).
+ * Ours keeps them in memory until `fileBytes` picks them up. Idempotent.
+ */
+export function installAttachmentSink(): void {
+  if (sinkInstalled) return;
+  sinkInstalled = true;
+  setFileSink(
+    () => (file) => {
+      const now = Date.now();
+      for (const [key, entry] of sunk) if (entry.expires < now) sunk.delete(key);
+      const id = `${SINK_PREFIX}${randomUUID()}`;
+      sunk.set(id, { data: Buffer.from(file.bytes), expires: now + SINK_TTL_MS });
+      return id;
+    },
+    { inlineMaxBytes: FILE_OUTPUT_MAX_BYTES },
+  );
+}
+
+/** The bytes of a Corsair file output, wherever Corsair put them. */
+export function fileBytes(file: FileOutput): { data: Buffer } {
+  if (file.contentBase64 !== undefined) return { data: Buffer.from(file.contentBase64, "base64") };
+  if (file.text !== undefined) return { data: Buffer.from(file.text, "utf8") };
+  if (file.fileId?.startsWith(SINK_PREFIX)) {
+    const entry = sunk.get(file.fileId);
+    sunk.delete(file.fileId);
+    if (entry) return { data: entry.data };
+  }
+  throw new Error("Gmail attachment content wasn't available");
 }
 
 let gateway: CorsairGateway | null | undefined;

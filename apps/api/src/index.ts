@@ -2,7 +2,8 @@ import http from "node:http";
 import { logger } from "@repo/logger";
 import { closeDatabase } from "@repo/database";
 import { env as databaseEnv } from "@repo/database/env";
-import { gmailService } from "@repo/trpc/server/services";
+import { purgeExpiredUploads } from "@repo/services/gmail/compose";
+import { composeService, gmailService } from "@repo/trpc/server/services";
 import type { PgBoss } from "pg-boss";
 import { startJobs } from "./jobs";
 import { app as expressApplication } from "./server";
@@ -30,13 +31,18 @@ function init() {
   if (env.JOBS_ENABLED) {
     startJobs({
       connectionString: databaseEnv.DATABASE_SYSTEM_URL,
-      handlers: { "gmail-import": ({ userId }) => gmailService.importMail(userId) },
+      handlers: {
+        "gmail-import": ({ userId }) => gmailService.importMail(userId),
+        "gmail-send": ({ userId, actionId }) => composeService.runScheduledSend(userId, actionId),
+      },
+      cleanup: () => purgeExpiredUploads(),
     })
       .then((started) => {
         boss = started;
       })
       .catch((error: unknown) => {
-        // The API still serves requests; imports wait until the runner starts.
+        // The API still serves requests; imports wait until the runner starts, and
+        // sends are refused (nothing would run them) until then.
         logger.error("Job runner failed to start", {
           error: error instanceof Error ? error.message : "unknown",
         });

@@ -2,10 +2,17 @@
  * In-memory stand-ins for Corsair, for tests only (never imported by app code).
  * `createFakeMailbox()` behaves like Gmail for the calls GmailGateway makes: list with
  * a small subset of search (`after:`, `in:inbox`, label ids), get as metadata/full,
- * threads, label changes, trash.
+ * threads, label changes, trash, labels, drafts (reading back the real MIME our
+ * builder writes), sending a draft and attachment downloads.
  */
 import { vi } from "vitest";
-import type { GmailApiLabel, GmailApiMessage, GmailGateway } from "./clients/corsair";
+import type {
+  GmailApiLabel,
+  GmailApiMessage,
+  GmailDraftRef,
+  GmailGateway,
+} from "./clients/corsair";
+import { decodeWords } from "./gmail/parse";
 
 export type FakeMessage = {
   id: string;
@@ -18,22 +25,82 @@ export type FakeMessage = {
   /** Plain-text body; `html` adds an HTML alternative. */
   text?: string;
   html?: string;
-  attachments?: { filename: string; mimeType: string; size: number }[];
+  attachments?: { filename: string; mimeType: string; size: number; data?: Buffer }[];
   labelIds?: string[];
+  /** Extra headers (Message-ID, References, Reply-To, Bcc, In-Reply-To …). */
+  headers?: Record<string, string>;
   receivedAt: Date;
 };
 
+/** Gmail-style error with an HTTP status. */
+function gmailError(status: number, message: string): Error {
+  return Object.assign(new Error(message), { status });
+}
+
+/** Reads back what utils/mime.ts writes (enough for tests, not a general parser). */
+export function parseRawMessage(raw: string): {
+  headers: Record<string, string>;
+  text: string;
+  attachments: { filename: string; mimeType: string; size: number; data: Buffer }[];
+} {
+  const mime = Buffer.from(raw, "base64url").toString("utf8");
+  const split = (block: string) => {
+    const at = block.indexOf("\r\n\r\n");
+    const head = (at === -1 ? block : block.slice(0, at)).replace(/\r\n[ \t]/g, " ");
+    const headers: Record<string, string> = {};
+    for (const line of head.split("\r\n")) {
+      const colon = line.indexOf(":");
+      if (colon > 0) headers[line.slice(0, colon).toLowerCase()] = line.slice(colon + 1).trim();
+    }
+    return { headers, body: at === -1 ? "" : block.slice(at + 4) };
+  };
+  const decode = (body: string) => Buffer.from(body.replace(/\s+/g, ""), "base64");
+  const top = split(mime);
+  const boundary = /boundary="([^"]+)"/.exec(top.headers["content-type"] ?? "")?.[1];
+  if (!boundary) {
+    return { headers: top.headers, text: decode(top.body).toString("utf8"), attachments: [] };
+  }
+  const parts = top.body
+    .split(`--${boundary}`)
+    .slice(1, -1)
+    .map((p) => split(p.replace(/^\r\n/, "")));
+  const [textPart, ...files] = parts;
+  return {
+    headers: top.headers,
+    text: textPart ? decode(textPart.body).toString("utf8") : "",
+    attachments: files.map((f) => {
+      const data = decode(f.body);
+      const disposition = f.headers["content-disposition"] ?? "";
+      const star = /filename\*=UTF-8''([^;\s]+)/.exec(disposition)?.[1];
+      const plain = /filename="([^"]*)"/.exec(disposition)?.[1] ?? "";
+      return {
+        filename: star ? decodeURIComponent(star) : plain,
+        mimeType: (f.headers["content-type"] ?? "").split(";")[0]!.trim(),
+        size: data.length,
+        data,
+      };
+    }),
+  };
+}
+
 const b64 = (s: string) => Buffer.from(s, "utf8").toString("base64url");
 
-function toApi(m: FakeMessage, format: "metadata" | "full"): GmailApiMessage {
+function toApi(m: FakeMessage, format: "metadata" | "full", only?: string[]): GmailApiMessage {
   const pairs: [string, string | undefined][] = [
     ["From", m.from],
     ["To", m.to],
     ["Cc", m.cc],
     ["Subject", m.subject],
     ["Date", m.receivedAt.toUTCString()],
+    ["Message-ID", `<${m.id}@mail.test>`],
+    ...Object.entries(m.headers ?? {}),
   ];
-  const headers = pairs.flatMap(([name, value]) => (value === undefined ? [] : [{ name, value }]));
+  const wanted = only?.map((h) => h.toLowerCase());
+  const headers = pairs.flatMap(([name, value]) =>
+    value === undefined || (format === "metadata" && wanted && !wanted.includes(name.toLowerCase()))
+      ? []
+      : [{ name, value }],
+  );
   const textPart = { partId: "0.0", mimeType: "text/plain", body: { data: b64(m.text ?? "") } };
   const alternative = m.html
     ? {
@@ -84,6 +151,53 @@ export function createFakeMailbox(options: { owner?: string } = {}) {
     { id: "UNREAD", name: "UNREAD", type: "system" },
     { id: "Label_1", name: "Clients", type: "user" },
   ];
+  const drafts = new Map<string, { box: Map<string, FakeMessage>; messageId: string }>();
+  let seq = 0;
+  const now = { value: new Date() };
+
+  /** Stores a draft's raw MIME as a DRAFT message in the tenant's mailbox. */
+  function storeDraft(tenant: string, draftId: string, raw: string, threadId?: string) {
+    const parsed = parseRawMessage(raw);
+    const messageId = `msg_d${++seq}`;
+    const h = parsed.headers;
+    const message: FakeMessage = {
+      id: messageId,
+      threadId: threadId ?? messageId,
+      from: h.from ? decodeWords(h.from) : "me@gmail.test",
+      ...(h.to ? { to: decodeWords(h.to) } : {}),
+      ...(h.cc ? { cc: decodeWords(h.cc) } : {}),
+      subject: decodeWords(h.subject ?? ""),
+      text: parsed.text,
+      attachments: parsed.attachments,
+      labelIds: ["DRAFT"],
+      headers: Object.fromEntries(
+        (
+          [
+            ["Bcc", h.bcc],
+            ["In-Reply-To", h["in-reply-to"]],
+            ["References", h.references],
+          ] as const
+        ).flatMap(([k, v]) => (v ? [[k, decodeWords(v)]] : [])),
+      ),
+      receivedAt: now.value,
+    };
+    const target = box(tenant);
+    target.set(messageId, message);
+    drafts.set(draftId, { box: target, messageId });
+    return {
+      draftId,
+      messageId,
+      threadId: threadId ?? null,
+    } satisfies GmailDraftRef;
+  }
+
+  function findDraft(tenant: string, draftId: string) {
+    const draft = drafts.get(draftId);
+    if (!draft || draft.box !== box(tenant))
+      throw gmailError(404, "Requested entity was not found.");
+    return draft;
+  }
+
   const sorted = (tenant: string) =>
     [...box(tenant).values()].sort((a, b) => b.receivedAt.getTime() - a.receivedAt.getTime());
 
@@ -109,10 +223,10 @@ export function createFakeMailbox(options: { owner?: string } = {}) {
         nextPageToken: start + size < list.length ? String(start + size) : null,
       };
     }),
-    getMessage: vi.fn<GmailGateway["getMessage"]>(async (tenant, id, format) => {
+    getMessage: vi.fn<GmailGateway["getMessage"]>(async (tenant, id, format, headers) => {
       const m = box(tenant).get(id);
-      if (!m) throw new Error(`Gmail: message ${id} not found`);
-      return toApi(m, format);
+      if (!m) throw gmailError(404, `Gmail: message ${id} not found`);
+      return toApi(m, format, headers);
     }),
     getThread: vi.fn<GmailGateway["getThread"]>(async (tenant, threadId) =>
       sorted(tenant)
@@ -149,6 +263,57 @@ export function createFakeMailbox(options: { owner?: string } = {}) {
       }
     }),
     listLabels: vi.fn<GmailGateway["listLabels"]>(async () => labels),
+    createLabel: vi.fn<GmailGateway["createLabel"]>(async (_tenant, name) => {
+      if (labels.some((l) => l.name?.toLowerCase() === name.toLowerCase())) {
+        throw gmailError(409, "Label name exists or conflicts");
+      }
+      const label: GmailApiLabel = { id: `Label_${labels.length + 1}`, name, type: "user" };
+      labels.push(label);
+      return label;
+    }),
+    listDrafts: vi.fn<GmailGateway["listDrafts"]>(async (tenant, { maxResults }) => {
+      const mine = [...drafts.entries()]
+        .filter(([, d]) => d.box === box(tenant))
+        .map(([draftId, d]) => ({ draftId, messageId: d.messageId }))
+        .reverse();
+      return { drafts: mine.slice(0, maxResults), nextPageToken: null };
+    }),
+    getDraft: vi.fn<GmailGateway["getDraft"]>(async (tenant, draftId, format) => {
+      const draft = findDraft(tenant, draftId);
+      return { draftId, message: toApi(draft.box.get(draft.messageId)!, format) };
+    }),
+    createDraft: vi.fn<GmailGateway["createDraft"]>(async (tenant, raw, threadId) =>
+      storeDraft(tenant, `draft_${++seq}`, raw, threadId),
+    ),
+    updateDraft: vi.fn<GmailGateway["updateDraft"]>(async (tenant, draftId, raw, threadId) => {
+      const draft = findDraft(tenant, draftId);
+      draft.box.delete(draft.messageId);
+      return storeDraft(tenant, draftId, raw, threadId);
+    }),
+    deleteDraft: vi.fn<GmailGateway["deleteDraft"]>(async (tenant, draftId) => {
+      const draft = findDraft(tenant, draftId);
+      draft.box.delete(draft.messageId);
+      drafts.delete(draftId);
+    }),
+    sendDraft: vi.fn<GmailGateway["sendDraft"]>(async (tenant, draftId) => {
+      const draft = findDraft(tenant, draftId);
+      const message = draft.box.get(draft.messageId)!;
+      message.labelIds = ["SENT"];
+      message.receivedAt = now.value;
+      delete message.headers?.Bcc;
+      drafts.delete(draftId);
+      return { id: message.id, threadId: message.threadId ?? message.id };
+    }),
+    getAttachment: vi.fn<GmailGateway["getAttachment"]>(async (tenant, messageId, partId) => {
+      const m = box(tenant).get(messageId);
+      const file = m?.attachments?.[Number(partId) - 1];
+      if (!file) throw gmailError(404, "Attachment not found");
+      return {
+        data: file.data ?? Buffer.alloc(file.size, 7),
+        mimeType: file.mimeType,
+        filename: file.filename,
+      };
+    }),
   } satisfies GmailGateway;
 
   return {
@@ -158,5 +323,15 @@ export function createFakeMailbox(options: { owner?: string } = {}) {
     },
     get: (id: string) => messages.get(id),
     remove: (id: string) => messages.delete(id),
+    /** Drafts currently in the (owner's) mailbox, newest last. */
+    drafts: () =>
+      [...drafts.entries()]
+        .filter(([, d]) => d.box === all)
+        .map(([draftId, d]) => ({ draftId, message: all.get(d.messageId)! })),
+    labels,
+    /** Time stamped on drafts and sent messages. */
+    setNow(date: Date) {
+      now.value = date;
+    },
   };
 }

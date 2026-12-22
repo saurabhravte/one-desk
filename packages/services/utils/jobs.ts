@@ -5,23 +5,43 @@
  */
 import { logger } from "@repo/logger";
 
-export const JOB_NAMES = ["gmail-import"] as const;
+export const JOB_NAMES = ["gmail-import", "gmail-send"] as const;
 export type JobName = (typeof JOB_NAMES)[number];
-/** Job data never carries secrets or mail content: just who it's for. */
-export type JobData = { userId: string };
+/** Job data never carries secrets or mail content: who it's for, and row ids. */
+export type JobDataMap = {
+  "gmail-import": { userId: string };
+  /** Sends the draft behind a `scheduled_actions` row once the undo window ends (D84). */
+  "gmail-send": { userId: string; actionId: string };
+};
+export type JobData<N extends JobName = JobName> = JobDataMap[N];
 export type EnqueueOptions = {
   /** At most one queued/active job per key (e.g. one import per person). */
   singletonKey?: string;
+  /** Don't start before this many seconds have passed (the undo-send window). */
+  startAfterSeconds?: number;
 };
 
 export interface JobQueue {
-  enqueue(name: JobName, data: JobData, options?: EnqueueOptions): Promise<void>;
+  /** True when a worker will actually run what's queued (false: recorded and dropped). */
+  readonly runsJobs: boolean;
+  enqueue<N extends JobName>(name: N, data: JobData<N>, options?: EnqueueOptions): Promise<void>;
 }
 
-/** Records jobs instead of running them (tests, and when no worker is running). */
+/**
+ * Records jobs instead of running them (tests, and when no worker is running).
+ * Tests that run the jobs themselves pass `runsJobs: true`.
+ */
 export class RecordingQueue implements JobQueue {
   readonly jobs: { name: JobName; data: JobData; options: EnqueueOptions }[] = [];
-  async enqueue(name: JobName, data: JobData, options: EnqueueOptions = {}): Promise<void> {
+  readonly runsJobs: boolean;
+  constructor(options: { runsJobs?: boolean } = {}) {
+    this.runsJobs = options.runsJobs ?? false;
+  }
+  async enqueue<N extends JobName>(
+    name: N,
+    data: JobData<N>,
+    options: EnqueueOptions = {},
+  ): Promise<void> {
     this.jobs.push({ name, data, options });
   }
 }
@@ -36,18 +56,23 @@ export function getJobQueue(): JobQueue {
   return queue;
 }
 
-/** Enqueues, logging (never throwing) on failure: a job is never worth failing a request for. */
-export async function enqueueJob(
-  name: JobName,
-  data: JobData,
+/**
+ * Enqueues, logging (never throwing) on failure, and says whether it worked: most jobs
+ * aren't worth failing a request for; a send is (the caller checks).
+ */
+export async function enqueueJob<N extends JobName>(
+  name: N,
+  data: JobData<N>,
   options?: EnqueueOptions,
-): Promise<void> {
+): Promise<boolean> {
   try {
     await queue.enqueue(name, data, options);
+    return true;
   } catch (error) {
     logger.error("Could not enqueue job", {
       job: name,
       error: error instanceof Error ? error.name : "unknown",
     });
+    return false;
   }
 }

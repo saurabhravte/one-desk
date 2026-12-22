@@ -8,21 +8,36 @@ import { z } from "zod";
  * inside apps/api with the app_system role. Services enqueue through the JobQueue
  * interface; this file connects it to pg-boss and runs the workers.
  *
- * Every queue is `stately` with a per-person singletonKey: at most one job waiting and
- * one running per person. Jobs carry only `{ userId }`, checked before use.
+ * Every queue is `stately` with a singletonKey: at most one job waiting and one running
+ * per key (per person for imports, per send for sends). Job data is ids only, checked
+ * against a schema before use. One system job, `mail-uploads-cleanup`, runs hourly.
  */
-export type JobHandlers = Record<JobName, (data: JobData) => Promise<unknown>>;
+export type JobHandlers = { [N in JobName]: (data: JobData<N>) => Promise<unknown> };
 
-const QUEUE_OPTIONS: Record<JobName, { retryLimit: number; expireInSeconds: number }> = {
+const QUEUE_OPTIONS: Record<
+  JobName,
+  { retryLimit: number; retryDelay: number; expireInSeconds: number }
+> = {
   // 2,000 messages at ~5 requests at a time fits well inside 30 minutes.
-  "gmail-import": { retryLimit: 3, expireInSeconds: 30 * 60 },
+  "gmail-import": { retryLimit: 3, retryDelay: 60, expireInSeconds: 30 * 60 },
+  // A send is one Gmail call. It only throws when woken before it's due, so retry soon.
+  "gmail-send": { retryLimit: 5, retryDelay: 5, expireInSeconds: 2 * 60 },
 };
 
-const jobDataSchema = z.object({ userId: z.uuid() });
+const DATA_SCHEMAS: { [N in JobName]: z.ZodType<JobData<N>> } = {
+  "gmail-import": z.object({ userId: z.uuid() }),
+  "gmail-send": z.object({ userId: z.uuid(), actionId: z.uuid() }),
+};
+
+/** Hourly: removes attachment uploads older than a day (D85). */
+export const CLEANUP_JOB = "mail-uploads-cleanup";
+const CLEANUP_CRON = "17 * * * *";
 
 export async function startJobs(options: {
   connectionString: string;
   handlers: JobHandlers;
+  /** System job run on a schedule; omitted in tests. */
+  cleanup?: () => Promise<unknown>;
   /** Seconds between polls when idle (tests use less). */
   pollingIntervalSeconds?: number;
 }): Promise<PgBoss> {
@@ -34,32 +49,43 @@ export async function startJobs(options: {
   });
   boss.on("error", (error: Error) => logger.error("Job runner error", { error: error.message }));
   await boss.start();
+  const polling = { batchSize: 1, pollingIntervalSeconds: options.pollingIntervalSeconds ?? 2 };
 
   for (const name of JOB_NAMES) {
     await boss.createQueue(name, {
       policy: "stately",
       retryLimit: QUEUE_OPTIONS[name].retryLimit,
-      retryDelay: 60,
+      retryDelay: QUEUE_OPTIONS[name].retryDelay,
       retryBackoff: true,
       expireInSeconds: QUEUE_OPTIONS[name].expireInSeconds,
     });
-    await boss.work<JobData>(
-      name,
-      { batchSize: 1, pollingIntervalSeconds: options.pollingIntervalSeconds ?? 2 },
-      async ([job]) => {
-        if (!job) return;
-        const data = jobDataSchema.parse(job.data);
-        const started = Date.now();
-        await options.handlers[name](data);
-        logger.info("Job finished", { job: name, ms: Date.now() - started });
-      },
-    );
+    await boss.work(name, polling, async ([job]) => {
+      if (!job) return;
+      const data = DATA_SCHEMAS[name].parse(job.data);
+      const started = Date.now();
+      await (options.handlers[name] as (d: typeof data) => Promise<unknown>)(data);
+      logger.info("Job finished", { job: name, ms: Date.now() - started });
+    });
+  }
+
+  if (options.cleanup) {
+    const cleanup = options.cleanup;
+    await boss.createQueue(CLEANUP_JOB, { policy: "singleton", retryLimit: 1 });
+    await boss.schedule(CLEANUP_JOB, CLEANUP_CRON);
+    await boss.work(CLEANUP_JOB, polling, async () => {
+      const removed = await cleanup();
+      logger.info("Job finished", { job: CLEANUP_JOB, removed });
+    });
   }
 
   setJobQueue({
+    runsJobs: true,
     async enqueue(name, data, enqueueOptions = {}) {
-      await boss.send(name, jobDataSchema.parse(data), {
+      await boss.send(name, DATA_SCHEMAS[name].parse(data) as object, {
         ...(enqueueOptions.singletonKey ? { singletonKey: enqueueOptions.singletonKey } : {}),
+        ...(enqueueOptions.startAfterSeconds
+          ? { startAfter: enqueueOptions.startAfterSeconds }
+          : {}),
       });
     },
   });

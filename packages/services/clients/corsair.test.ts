@@ -3,8 +3,23 @@
  * the shape Corsair expects, tenants are isolated, and nothing here needs the Hub.
  */
 import { randomBytes, randomUUID } from "node:crypto";
-import { describe, expect, it } from "vitest";
-import { connectReturnUrl, corsairAuthProblem, createCorsairGateway } from "./corsair";
+import { beforeAll, describe, expect, it } from "vitest";
+import { FILE_OUTPUT_MAX_BYTES, toFileOutput } from "corsair/http";
+import { testDatabaseUrls, truncateAppTables } from "@repo/database/testing";
+import {
+  connectReturnUrl,
+  corsairAuthProblem,
+  createCorsairGateway,
+  fileBytes,
+  installAttachmentSink,
+  runAsAgent,
+} from "./corsair";
+
+// Start from empty Corsair tables: another file may have left a bare integration row
+// (no key), and Corsair would then refuse to set Gmail up here.
+beforeAll(async () => {
+  await truncateAppTables(testDatabaseUrls(process.env.TEST_DB ?? "onedesk_test_services").admin);
+});
 
 const gateway = createCorsairGateway({
   kek: randomBytes(32).toString("base64"),
@@ -35,5 +50,45 @@ describe("Corsair client", () => {
 
   it("tells unrelated errors apart from Corsair's auth errors", () => {
     expect(corsairAuthProblem(new Error("boom"))).toBeNull();
+  });
+});
+
+describe("permissions (D80, D83)", () => {
+  it("lets a person discard a draft, but blocks the assistant from doing it", async () => {
+    const tenant = randomUUID();
+    // As the person: allowed, so Corsair goes to Gmail and stops only at the missing grant.
+    const asPerson = await gateway.gmail.deleteDraft(tenant, "r123").then(
+      () => "called",
+      (error: unknown) => (corsairAuthProblem(error) ? "reached Gmail" : String(error)),
+    );
+    expect(asPerson).toBe("reached Gmail");
+    // As the assistant: Corsair refuses before any Gmail call (no auth error at all).
+    const asAgent = await runAsAgent(() => gateway.gmail.deleteDraft(tenant, "r123")).then(
+      () => "blocked quietly",
+      (error: unknown) =>
+        corsairAuthProblem(error) ? "reached Gmail" : `blocked: ${String(error)}`,
+    );
+    expect(asAgent).not.toBe("reached Gmail");
+  });
+});
+
+describe("attachments over Corsair's inline limit", () => {
+  it("come back whole, small or large, binary or text", () => {
+    installAttachmentSink();
+    const big = randomBytes(FILE_OUTPUT_MAX_BYTES + 1000);
+    const bigOut = toFileOutput(big, "application/pdf", { filename: "big.pdf" });
+    expect(bigOut.contentBase64).toBeUndefined();
+    expect(fileBytes(bigOut).data.equals(big)).toBe(true);
+    // Each sunk file is handed out once.
+    expect(() => fileBytes(bigOut)).toThrow("wasn't available");
+
+    const small = randomBytes(100);
+    expect(fileBytes(toFileOutput(small, "application/octet-stream")).data.equals(small)).toBe(
+      true,
+    );
+    const csv = Buffer.from("a,b\n1,2\n", "utf8");
+    expect(fileBytes(toFileOutput(csv, "text/csv", { filename: "x.csv" })).data.equals(csv)).toBe(
+      true,
+    );
   });
 });

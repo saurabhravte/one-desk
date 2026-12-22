@@ -15,7 +15,7 @@ import {
   usersTable,
 } from "@repo/database/schema";
 import { testDatabaseUrls, truncateAppTables } from "@repo/database/testing";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterAll, beforeEach, describe, expect, it, vi } from "vitest";
 import HistoryService from "../history";
 import { withSystemTx } from "../utils/db-context";
 import UserService from "./index";
@@ -95,6 +95,12 @@ async function counts(userId: string) {
     ).length,
   };
 }
+
+// Leave nothing behind: the bare "int_gmail" row above would stop the real Corsair
+// client in a later file from setting Gmail up.
+afterAll(async () => {
+  await truncateAppTables(adminUrl);
+});
 
 beforeEach(async () => {
   await truncateAppTables(adminUrl);
