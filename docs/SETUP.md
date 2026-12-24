@@ -155,6 +155,7 @@ Without these keys OneDesk still runs; the Connect apps page says connecting isn
 6. Restart `pnpm dev`, open **Connect apps** and connect Gmail. You should come back to OneDesk with Gmail showing **Connected** and your address.
 7. Open **Inbox**. OneDesk copies the last 90 days of mail in the background (a job inside the API; it needs `JOBS_ENABLED=true`, the default), so the first visit may say "Bringing in your mail…" for a few minutes. Archive something, then press **Undo**, to check that changes reach Gmail.
 8. Open a message, press **Reply**, attach a small file, then **Preview & send** → **Send**. Press **Undo** once (the reply comes back in the editor), then send it for real. It goes after the undo window (10 seconds unless changed in user settings) and should arrive in Gmail in the same conversation. Sending needs the job runner, so it says "We couldn't schedule the send" when `JOBS_ENABLED=false`.
+9. Connect **Google Calendar** the same way, then open **Calendar**. The first visit may say "Bringing in your calendar…" while OneDesk copies 30 days back and 180 ahead. Check that this week matches Google (recurring meetings, all-day events, a meeting you declined struck through), switch to **Month** and reload the page: it should stay on Month.
 
 Production: use a `ck_prod_…` key, leave `CORSAIR_DELIVERY_URL` empty and register `https://<your API domain>/api/corsair` as the delivery URL in the Hub dashboard.
 
