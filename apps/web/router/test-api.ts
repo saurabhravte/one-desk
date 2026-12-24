@@ -308,7 +308,65 @@ const calendarDefaults = {
     calendar.preferences = { ...calendar.preferences, view: input.view };
     return { view: input.view };
   },
+  createEvent: async (fields: EventFieldsIn): Promise<RouterOutputs["calendar"]["createEvent"]> => {
+    const event = fakeEvent(eventFromFields(fields));
+    calendar.events = [...calendar.events, event];
+    return { event, invited: fields.guests?.length ?? 0 };
+  },
+  updateEvent: async (input: {
+    id: string;
+    fields: EventFieldsIn;
+  }): Promise<RouterOutputs["calendar"]["updateEvent"]> => {
+    const old = calendar.events.find((e) => e.id === input.id);
+    if (!old) throw new Error("not found");
+    const event = { ...old, ...eventFromFields(input.fields) };
+    calendar.events = calendar.events.map((e) => (e.id === input.id ? event : e));
+    return { event, before: fieldsFromEvent(old), notified: input.fields.guests?.length ?? 0 };
+  },
+  deleteEvent: async (input: {
+    id: string;
+    timeZone?: string;
+  }): Promise<RouterOutputs["calendar"]["deleteEvent"]> => {
+    const old = calendar.events.find((e) => e.id === input.id);
+    if (!old) throw new Error("not found");
+    calendar.events = calendar.events.filter((e) => e.id !== input.id);
+    return { deleted: fieldsFromEvent(old), notified: old.isOrganizer ? old.attendeeCount : 0 };
+  },
 };
+
+type EventFieldsIn = RouterInputs["calendar"]["createEvent"];
+
+function eventFromFields(fields: EventFieldsIn): Partial<CalendarEvent> {
+  const allDay = fields.allDay === true;
+  const next = (key: string) => {
+    const d = new Date(`${key}T00:00:00Z`);
+    d.setUTCDate(d.getUTCDate() + 1);
+    return d.toISOString();
+  };
+  return {
+    title: fields.title ?? "",
+    allDay,
+    startAt: allDay ? `${fields.startDate}T00:00:00.000Z` : new Date(fields.startAt!).toISOString(),
+    endAt: allDay ? next(fields.endDate!) : new Date(fields.endAt!).toISOString(),
+    location: fields.location ?? "",
+    meetUrl: fields.meet ? "https://meet.google.com/new-meet" : null,
+    attendeeCount: fields.guests?.length ?? 0,
+  };
+}
+
+function fieldsFromEvent(e: CalendarEvent) {
+  return {
+    title: e.title,
+    allDay: e.allDay,
+    startAt: e.startAt,
+    endAt: e.endAt,
+    timeZone: "UTC",
+    location: e.location,
+    description: "",
+    guests: [] as string[],
+    meet: e.meetUrl !== null,
+  };
+}
 
 /** The fake API the current test renders against (read by the mocked hooks). */
 type ComposeState = RouterOutputs["gmail"]["openDraft"];
@@ -449,6 +507,9 @@ export const api = {
   >(calendarDefaults.calendarSync),
   calendarPreferences: vi.fn(calendarDefaults.calendarPreferences),
   setCalendarView: vi.fn(calendarDefaults.setCalendarView),
+  createEvent: vi.fn(calendarDefaults.createEvent),
+  updateEvent: vi.fn(calendarDefaults.updateEvent),
+  deleteEvent: vi.fn(calendarDefaults.deleteEvent),
 };
 
 function options(key: string, queryFn: () => Promise<unknown>) {
@@ -546,6 +607,13 @@ export const fakeClient = {
   calendar: {
     sync: { mutate: (input: { from: string; to: string }) => api.calendarSync(input) },
     setView: { mutate: (input: { view: "week" | "month" }) => api.setCalendarView(input) },
+    createEvent: { mutate: (input: EventFieldsIn) => api.createEvent(input) },
+    updateEvent: {
+      mutate: (input: { id: string; fields: EventFieldsIn }) => api.updateEvent(input),
+    },
+    deleteEvent: {
+      mutate: (input: { id: string; timeZone?: string }) => api.deleteEvent(input),
+    },
   },
   user: {
     dismissChecklist: { mutate: () => api.dismissChecklist() },

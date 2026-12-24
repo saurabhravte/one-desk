@@ -79,6 +79,22 @@ export function startOfDay(key: string, timeZone: string): Date {
   return start;
 }
 
+/** The instant of a local wall-clock time ("HH:MM") on `day` in `timeZone` (DST-aware). */
+export function zonedInstant(day: string, time: string, timeZone: string): Date {
+  const [y, mo, d] = day.split("-").map(Number) as [number, number, number];
+  const [h, mi] = time.split(":").map(Number) as [number, number];
+  const wall = Date.UTC(y, mo - 1, d, h, mi);
+  let at = wall - offsetMinutes(new Date(wall), timeZone) * MINUTE_MS;
+  at = wall - offsetMinutes(new Date(at), timeZone) * MINUTE_MS;
+  return new Date(at);
+}
+
+/** "HH:MM" (24-hour) of an instant in `timeZone`. */
+export function timeKey(date: Date, timeZone: string): string {
+  const p = parts(date, timeZone);
+  return `${p.hour}:${p.minute}`;
+}
+
 /** The days a view shows: 7 for a week, 42 (six weeks) for a month. */
 export function viewDays(view: CalendarView, key: string, weekStartsOn: number): string[] {
   const first =

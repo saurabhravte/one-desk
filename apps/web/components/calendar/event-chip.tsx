@@ -2,6 +2,8 @@
 
 import {
   Clock,
+  EditPencil,
+  Trash,
   Group,
   MapPin,
   OpenNewWindow,
@@ -15,6 +17,7 @@ import { Popover, PopoverContent, PopoverTrigger } from "~/components/ui/popover
 import { Skeleton } from "~/components/ui/skeleton";
 import { useCalendarEvent, type CalendarEvent } from "~/hooks/api/calendar";
 import { formatTime } from "~/lib/format";
+import { useCalendarActions } from "./calendar-actions";
 import { cn } from "~/lib/utils";
 
 /** "(No title)" stands in for an empty title everywhere. */
@@ -127,7 +130,9 @@ export function EventPopover({
     <Popover open={open} onOpenChange={setOpen}>
       <PopoverTrigger asChild>{children}</PopoverTrigger>
       <PopoverContent align="start" className="w-80 max-w-[calc(100vw-2rem)]">
-        {open ? <EventDetails event={event} timeZone={timeZone} /> : null}
+        {open ? (
+          <EventDetails event={event} timeZone={timeZone} onDone={() => setOpen(false)} />
+        ) : null}
       </PopoverContent>
     </Popover>
   );
@@ -150,8 +155,18 @@ function longDate(iso: string, timeZone: string): string {
 }
 
 /** The event's details: when, where, Meet link, guests and notes. */
-export function EventDetails({ event, timeZone }: { event: CalendarEvent; timeZone: string }) {
+export function EventDetails({
+  event,
+  timeZone,
+  onDone,
+}: {
+  event: CalendarEvent;
+  timeZone: string;
+  /** Closes the details (after Edit or Delete). */
+  onDone?: () => void;
+}) {
   const detail = useCalendarEvent(event.id);
+  const actions = useCalendarActions();
   // All-day events are dates: show them as UTC dates, never shifted into a zone.
   const dayZone = event.allDay ? "UTC" : timeZone;
   return (
@@ -243,6 +258,35 @@ export function EventDetails({ event, timeZone }: { event: CalendarEvent; timeZo
         >
           Open in Google Calendar <OpenNewWindow aria-hidden className="size-3.5" />
         </a>
+      ) : null}
+      {actions ? (
+        <div className="flex flex-wrap gap-2 border-t pt-3">
+          {event.isOrganizer ? (
+            <Button
+              size="sm"
+              variant="outline"
+              disabled={detail.isPending}
+              onClick={() => {
+                onDone?.();
+                actions.edit(event, detail.data);
+              }}
+            >
+              <EditPencil aria-hidden />
+              Edit
+            </Button>
+          ) : null}
+          <Button
+            size="sm"
+            variant="ghost"
+            onClick={() => {
+              onDone?.();
+              actions.remove(event);
+            }}
+          >
+            <Trash aria-hidden />
+            {event.isOrganizer ? "Delete" : "Remove from my calendar"}
+          </Button>
+        </div>
       ) : null}
     </div>
   );

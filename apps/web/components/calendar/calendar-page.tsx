@@ -6,22 +6,46 @@ import {
   CloudSync,
   NavArrowLeft,
   NavArrowRight,
+  Plus,
   Refresh,
   WarningCircle,
 } from "iconoir-react";
-import { useEffect, useMemo } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { EmptyState } from "~/components/dashboard/dashboard-states";
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from "~/components/ui/alert-dialog";
 import { Button } from "~/components/ui/button";
+import {
+  Sheet,
+  SheetContent,
+  SheetDescription,
+  SheetHeader,
+  SheetTitle,
+} from "~/components/ui/sheet";
 import { Skeleton } from "~/components/ui/skeleton";
 import { ToggleGroup, ToggleGroupItem } from "~/components/ui/toggle-group";
 import {
   useCalendarPreferences,
   useCalendarRange,
+  useCreateEvent,
+  useDeleteEvent,
   usePrefetchRange,
   useSetCalendarView,
   useSyncRange,
+  useUpdateEvent,
+  type CalendarEvent,
 } from "~/hooks/api/calendar";
 import { useIsMobile } from "~/hooks/use-mobile";
+import { errorMessage } from "~/lib/error-message";
+import { notify } from "~/lib/notify";
 import {
   dateKey,
   shiftDate,
@@ -31,6 +55,10 @@ import {
   type CalendarView,
 } from "~/lib/calendar-dates";
 import { AgendaView } from "./agenda-view";
+import { CalendarActionsContext, type CalendarActions } from "./calendar-actions";
+import { eventTitle } from "./event-chip";
+import { EventEditor } from "./event-editor";
+import { draftAt, draftForDay, draftFromEvent, type EventDraft } from "./event-form";
 import { MonthView } from "./month-view";
 import { WeekView, dayLabel } from "./week-view";
 
@@ -50,10 +78,11 @@ function typingOrOverlay(target: EventTarget | null): boolean {
 }
 
 /**
- * /app/calendar (T4.3–T4.6): week (default) or month, remembered in settings; Today,
- * Previous and Next; keys w / m / t / ← / →. Shows OneDesk's copy at once, then reloads
- * the range from Google (and when the window regains focus); the ranges either side
- * are fetched ahead so moving is instant.
+ * /app/calendar (T4.3–T4.7): week (default) or month, remembered in settings; Today,
+ * Previous and Next; keys w / m / t / n / ← / →. Shows OneDesk's copy at once, then
+ * reloads the range from Google (and when the window regains focus); the ranges either
+ * side are fetched ahead so moving is instant. Click an empty slot for a quick event,
+ * New event (or n) for the full form; events change on screen at once, with Undo.
  */
 export function CalendarPage({ search }: { search: CalendarSearch }) {
   const navigate = useNavigate();
@@ -77,6 +106,33 @@ export function CalendarPage({ search }: { search: CalendarSearch }) {
   const prefetch = usePrefetchRange();
   const sync = useSyncRange();
   const { mutate: syncRange } = sync;
+  const createEvent = useCreateEvent();
+  const updateEvent = useUpdateEvent();
+  const deleteEvent = useDeleteEvent();
+  /** Quick-create popover on the grid. */
+  const [slot, setSlot] = useState<{ day: string; minutes: number } | null>(null);
+  /** The full form: a new event (id null) or one being edited. */
+  const [sheet, setSheet] = useState<{
+    id: string | null;
+    draft: EventDraft;
+    recurring: boolean;
+  } | null>(null);
+  const [confirmDelete, setConfirmDelete] = useState<CalendarEvent | null>(null);
+
+  const newEvent = () =>
+    setSheet({ id: null, draft: draftForDay(date, new Date(), timeZone), recurring: false });
+  const actions: CalendarActions = useMemo(
+    () => ({
+      edit: (event, detail) =>
+        setSheet({
+          id: event.id,
+          draft: draftFromEvent(event, detail, timeZone),
+          recurring: event.recurring,
+        }),
+      remove: (event) => setConfirmDelete(event),
+    }),
+    [timeZone],
+  );
 
   useEffect(() => {
     if (!ready) return;
@@ -106,6 +162,7 @@ export function CalendarPage({ search }: { search: CalendarSearch }) {
       if (e.key === "w") switchView("week");
       else if (e.key === "m") switchView("month");
       else if (e.key === "t") go({ date: today });
+      else if (e.key === "n") newEvent();
       else if (e.key === "ArrowLeft") go({ date: shiftDate(view, date, -1) });
       else if (e.key === "ArrowRight") go({ date: shiftDate(view, date, 1) });
       else return;
@@ -120,12 +177,35 @@ export function CalendarPage({ search }: { search: CalendarSearch }) {
   const syncState = events.data?.sync;
   const weekdays = days.slice(0, 7).map((d) => dayLabel(d, { weekday: "short" }));
 
+  const quick = slot ? (
+    <EventEditor
+      key={`${slot.day}-${slot.minutes}`}
+      initial={draftAt(slot.day, slot.minutes)}
+      variant="quick"
+      isNew
+      timeZone={timeZone}
+      onSave={async (fields) => {
+        await createEvent.mutateAsync({ fields });
+        setSlot(null);
+      }}
+      onCancel={() => setSlot(null)}
+      onMoreOptions={(draft) => {
+        setSlot(null);
+        setSheet({ id: null, draft, recurring: false });
+      }}
+    />
+  ) : null;
+
   return (
     <div className="flex h-[calc(100dvh-4rem)] min-h-0 w-full flex-col gap-3 p-4 md:p-6">
       <header className="flex flex-wrap items-center gap-2">
         <h1 className="text-h2 mr-auto min-w-0" aria-live="polite">
           {title}
         </h1>
+        <Button onClick={newEvent} disabled={syncState?.connected === false}>
+          <Plus aria-hidden />
+          New event
+        </Button>
         <Button variant="outline" onClick={() => go({ date: today })}>
           Today
         </Button>
@@ -206,29 +286,115 @@ export function CalendarPage({ search }: { search: CalendarSearch }) {
               Nothing on your calendar this {unit}.
             </p>
           ) : null}
-          {mobile ? (
-            <div className="min-h-0 flex-1 overflow-y-auto">
-              <AgendaView
-                days={view === "week" ? days : days.filter((d) => d.startsWith(date.slice(0, 7)))}
+          <CalendarActionsContext.Provider value={actions}>
+            {mobile ? (
+              <div className="min-h-0 flex-1 overflow-y-auto">
+                <AgendaView
+                  days={view === "week" ? days : days.filter((d) => d.startsWith(date.slice(0, 7)))}
+                  events={events.data?.events ?? []}
+                  timeZone={timeZone}
+                  showEmptyDays={view === "week"}
+                />
+              </div>
+            ) : view === "week" ? (
+              <WeekView
+                days={days}
                 events={events.data?.events ?? []}
                 timeZone={timeZone}
-                showEmptyDays={view === "week"}
+                onCreateAt={(day, minutes) => setSlot({ day, minutes })}
+                slot={slot}
+                slotContent={quick}
+                onSlotClose={() => setSlot(null)}
               />
-            </div>
-          ) : view === "week" ? (
-            <WeekView days={days} events={events.data?.events ?? []} timeZone={timeZone} />
-          ) : (
-            <MonthView
-              month={date.slice(0, 7)}
-              days={days}
-              events={events.data?.events ?? []}
-              timeZone={timeZone}
-              weekdays={weekdays}
-              onOpenDay={(day) => go({ view: "week", date: day })}
-            />
-          )}
+            ) : (
+              <MonthView
+                month={date.slice(0, 7)}
+                days={days}
+                events={events.data?.events ?? []}
+                timeZone={timeZone}
+                weekdays={weekdays}
+                onOpenDay={(day) => go({ view: "week", date: day })}
+                onCreateOn={(day) => setSlot({ day, minutes: 9 * 60 })}
+                slotDay={slot?.day ?? null}
+                slotContent={quick}
+                onSlotClose={() => setSlot(null)}
+              />
+            )}
+          </CalendarActionsContext.Provider>
         </>
       )}
+
+      <Sheet open={sheet !== null} onOpenChange={(open) => !open && setSheet(null)}>
+        <SheetContent
+          side={mobile ? "bottom" : "right"}
+          className="max-h-dvh overflow-y-auto sm:max-w-md"
+        >
+          <SheetHeader>
+            <SheetTitle>{sheet?.id ? "Edit event" : "New event"}</SheetTitle>
+            <SheetDescription>
+              {sheet?.recurring
+                ? "This is one occurrence of a repeating event; changes apply to it alone."
+                : "On your Google Calendar."}
+            </SheetDescription>
+          </SheetHeader>
+          {sheet ? (
+            <div className="px-4 pb-6">
+              <EventEditor
+                initial={sheet.draft}
+                variant="full"
+                isNew={sheet.id === null}
+                timeZone={timeZone}
+                onSave={async (fields) => {
+                  if (sheet.id) await updateEvent.mutateAsync({ id: sheet.id, fields });
+                  else await createEvent.mutateAsync({ fields });
+                  setSheet(null);
+                }}
+                onCancel={() => setSheet(null)}
+              />
+            </div>
+          ) : null}
+        </SheetContent>
+      </Sheet>
+
+      <AlertDialog
+        open={confirmDelete !== null}
+        onOpenChange={(open) => !open && setConfirmDelete(null)}
+      >
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>
+              {confirmDelete?.isOrganizer === false
+                ? `Remove “${confirmDelete ? eventTitle(confirmDelete) : ""}” from your calendar?`
+                : `Delete “${confirmDelete ? eventTitle(confirmDelete) : ""}”?`}
+            </AlertDialogTitle>
+            <AlertDialogDescription>
+              {confirmDelete?.isOrganizer === false
+                ? "The organiser isn't emailed. You can undo this for a few seconds."
+                : confirmDelete && confirmDelete.attendeeCount > 0
+                  ? `Google will email the ${confirmDelete.attendeeCount === 1 ? "guest" : `${confirmDelete.attendeeCount} guests`} that it's cancelled.`
+                  : "You can undo this for a few seconds."}
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel>Keep it</AlertDialogCancel>
+            <AlertDialogAction
+              onClick={() => {
+                const event = confirmDelete;
+                if (!event) return;
+                deleteEvent.mutate(
+                  { id: event.id },
+                  {
+                    onError: (error) =>
+                      notify.error(errorMessage(error, "We couldn't delete the event. Try again.")),
+                  },
+                );
+              }}
+            >
+              {confirmDelete?.isOrganizer === false ? "Remove" : "Delete"}
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
     </div>
   );
 }

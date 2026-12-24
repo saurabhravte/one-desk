@@ -90,7 +90,7 @@ export function RecipientField({
           error ? "border-destructive" : "border-input",
         )}
       >
-        <label htmlFor={inputId} className="text-small text-muted-foreground w-9 shrink-0">
+        <label htmlFor={inputId} className="text-small text-muted-foreground min-w-9 shrink-0">
           {label}
         </label>
         <ul aria-label={`${label} recipients`} className="contents">

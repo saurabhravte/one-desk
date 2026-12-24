@@ -1,6 +1,7 @@
 "use client";
 
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, type ReactNode } from "react";
+import { Popover, PopoverAnchor, PopoverContent } from "~/components/ui/popover";
 import type { CalendarEvent } from "~/hooks/api/calendar";
 import { useNow } from "~/hooks/use-now";
 import { allDayKeys, dateKey, layoutDay, minutesInto, onDay } from "~/lib/calendar-dates";
@@ -34,10 +35,20 @@ export function WeekView({
   days,
   events,
   timeZone,
+  onCreateAt,
+  slot = null,
+  slotContent,
+  onSlotClose,
 }: {
   days: string[];
   events: CalendarEvent[];
   timeZone: string;
+  /** Clicking an empty part of a day: a new event there, on the half hour. */
+  onCreateAt?: (day: string, minutes: number) => void;
+  /** Where the quick-create popover opens, and what it holds. */
+  slot?: { day: string; minutes: number } | null;
+  slotContent?: ReactNode;
+  onSlotClose?: () => void;
 }) {
   const now = useNow(60_000);
   const today = dateKey(now, timeZone);
@@ -134,13 +145,20 @@ export function WeekView({
               <section
                 key={day}
                 aria-label={day === today ? `${label}, today` : label}
-                className="relative border-l"
+                className={cn("relative border-l", onCreateAt && "cursor-cell")}
+                onClick={(e) => {
+                  if (!onCreateAt || e.target !== e.currentTarget) return;
+                  const rect = e.currentTarget.getBoundingClientRect();
+                  const height = rect.height || 24 * HOUR_PX;
+                  const halfHours = Math.floor(((e.clientY - rect.top) / height) * 48);
+                  onCreateAt(day, Math.min(47, Math.max(0, halfHours)) * 30);
+                }}
               >
                 {HOURS.slice(1).map((h) => (
                   <div
                     key={h}
                     aria-hidden
-                    className="border-border/60 absolute inset-x-0 border-t"
+                    className="border-border/60 pointer-events-none absolute inset-x-0 border-t"
                     style={{ top: h * HOUR_PX }}
                   />
                 ))}
@@ -166,6 +184,32 @@ export function WeekView({
                       </li>
                     ))}
                   </ul>
+                ) : null}
+                {slot?.day === day ? (
+                  <Popover
+                    open
+                    onOpenChange={(open) => {
+                      if (!open) onSlotClose?.();
+                    }}
+                  >
+                    <PopoverAnchor asChild>
+                      <div
+                        aria-hidden
+                        className="bg-primary/15 border-primary pointer-events-none absolute inset-x-0.5 z-20 rounded-md border"
+                        style={{
+                          top: `${(slot.minutes / (24 * 60)) * 100}%`,
+                          height: `${(30 / (24 * 60)) * 100}%`,
+                        }}
+                      />
+                    </PopoverAnchor>
+                    <PopoverContent
+                      side="right"
+                      align="start"
+                      className="w-88 max-w-[calc(100vw-2rem)]"
+                    >
+                      {slotContent}
+                    </PopoverContent>
+                  </Popover>
                 ) : null}
                 {day === today ? (
                   <div

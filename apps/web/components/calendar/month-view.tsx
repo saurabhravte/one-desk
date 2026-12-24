@@ -1,6 +1,7 @@
 "use client";
 
-import { Popover, PopoverContent, PopoverTrigger } from "~/components/ui/popover";
+import type { ReactNode } from "react";
+import { Popover, PopoverAnchor, PopoverContent, PopoverTrigger } from "~/components/ui/popover";
 import type { CalendarEvent } from "~/hooks/api/calendar";
 import { useNow } from "~/hooks/use-now";
 import { allDayKeys, dateKey, onDay } from "~/lib/calendar-dates";
@@ -29,6 +30,10 @@ export function MonthView({
   timeZone,
   weekdays,
   onOpenDay,
+  onCreateOn,
+  slotDay = null,
+  slotContent,
+  onSlotClose,
 }: {
   /** "YYYY-MM" of the month shown. */
   month: string;
@@ -37,6 +42,11 @@ export function MonthView({
   timeZone: string;
   weekdays: string[];
   onOpenDay: (day: string) => void;
+  /** Clicking an empty part of a day: a new event that day. */
+  onCreateOn?: (day: string) => void;
+  slotDay?: string | null;
+  slotContent?: ReactNode;
+  onSlotClose?: () => void;
 }) {
   const today = dateKey(useNow(60_000), timeZone);
   return (
@@ -57,10 +67,32 @@ export function MonthView({
             <li
               key={day}
               className={cn(
-                "flex min-h-24 min-w-0 flex-col gap-0.5 border-r border-b p-1",
+                "relative flex min-h-24 min-w-0 flex-col gap-0.5 border-r border-b p-1",
                 !inMonth && "bg-muted/40",
+                onCreateOn && "cursor-cell",
               )}
+              onClick={(e) => {
+                if (onCreateOn && e.target === e.currentTarget) onCreateOn(day);
+              }}
             >
+              {slotDay === day ? (
+                <Popover
+                  open
+                  onOpenChange={(open) => {
+                    if (!open) onSlotClose?.();
+                  }}
+                >
+                  <PopoverAnchor asChild>
+                    <div
+                      aria-hidden
+                      className="border-primary bg-primary/10 pointer-events-none absolute inset-0 rounded-sm border"
+                    />
+                  </PopoverAnchor>
+                  <PopoverContent align="start" className="w-88 max-w-[calc(100vw-2rem)]">
+                    {slotContent}
+                  </PopoverContent>
+                </Popover>
+              ) : null}
               <button
                 type="button"
                 onClick={() => onOpenDay(day)}
