@@ -27,7 +27,7 @@ describe("deep links under /app", () => {
     ["/app/inbox", "Inbox"],
     ["/app/compose", "New message"],
     ["/app/drafts", "Drafts"],
-    ["/app/calendar", "Calendar"],
+    ["/app/calendar?date=2026-12-24&view=month", "December 2026"],
     ["/app/integrations", "Connect apps"],
     ["/app/ai", "Assistant"],
     ["/app/history", "History"],

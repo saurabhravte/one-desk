@@ -27,7 +27,7 @@ function MeetingRow({
   return (
     <li className="flex items-center justify-between gap-3 rounded-lg p-2">
       <span className="flex min-w-0 flex-col">
-        <span className="text-label truncate">{meeting.title}</span>
+        <span className="text-label truncate">{meeting.title.trim() || "(No title)"}</span>
         <span className="text-meta text-muted-foreground">
           <time dateTime={meeting.startAt}>{formatTime(meeting.startAt, timeZone)}</time> –{" "}
           <time dateTime={meeting.endAt}>{formatTime(meeting.endAt, timeZone)}</time>

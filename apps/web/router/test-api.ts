@@ -228,6 +228,88 @@ export function fakeSessions() {
   ];
 }
 
+// ── calendar ───────────────────────────────────────────────────────────────
+
+type CalendarRange = RouterOutputs["calendar"]["range"];
+type CalendarEvent = CalendarRange["events"][number];
+type CalendarEventDetail = RouterOutputs["calendar"]["event"];
+type CalendarPreferences = RouterOutputs["calendar"]["preferences"];
+
+let eventSeq = 0;
+/** One event for calendar tests (a 30-minute meeting you organise, unless overridden). */
+export function fakeEvent(overrides: Partial<CalendarEvent> = {}): CalendarEvent {
+  eventSeq += 1;
+  return {
+    id: `7c0e5a10-0000-4000-8000-${String(eventSeq).padStart(12, "0")}`,
+    title: `Event ${eventSeq}`,
+    startAt: "2026-12-24T09:00:00.000Z",
+    endAt: "2026-12-24T09:30:00.000Z",
+    allDay: false,
+    location: "",
+    meetUrl: null,
+    htmlLink: null,
+    status: "confirmed",
+    myResponse: "accepted",
+    isOrganizer: true,
+    attendeeCount: 0,
+    recurring: false,
+    ...overrides,
+  };
+}
+
+/** What calendar.range, calendar.event and calendar.preferences answer in tests. */
+export const calendar = {
+  events: [] as CalendarEvent[],
+  details: new Map<string, Partial<CalendarEventDetail>>(),
+  sync: { connected: true, importing: false, lastSyncedAt: null } as CalendarRange["sync"],
+  preferences: { view: "week", weekStartsOn: 1 } as CalendarPreferences,
+};
+
+export function setCalendar(
+  events: CalendarEvent[],
+  options: {
+    sync?: Partial<CalendarRange["sync"]>;
+    preferences?: Partial<CalendarPreferences>;
+    details?: Record<string, Partial<CalendarEventDetail>>;
+  } = {},
+) {
+  calendar.events = events;
+  calendar.sync = { connected: true, importing: false, lastSyncedAt: null, ...options.sync };
+  calendar.preferences = { view: "week", weekStartsOn: 1, ...options.preferences };
+  calendar.details = new Map(Object.entries(options.details ?? {}));
+}
+
+const calendarDefaults = {
+  calendarRange: async (input: { from: string; to: string }): Promise<CalendarRange> => ({
+    events: calendar.events.filter(
+      (e) => e.allDay || (e.startAt < input.to && e.endAt > input.from),
+    ),
+    sync: calendar.sync,
+  }),
+  calendarEvent: async (input: { id: string }): Promise<CalendarEventDetail> => {
+    const event = calendar.events.find((e) => e.id === input.id);
+    if (!event) throw new Error("not found");
+    return {
+      ...event,
+      description: null,
+      attendees: [],
+      organizerEmail: null,
+      timezone: null,
+      ...calendar.details.get(input.id),
+    };
+  },
+  calendarSync: async () => ({
+    changed: 0,
+    importStarted: false,
+    sync: calendar.sync,
+  }),
+  calendarPreferences: async () => calendar.preferences,
+  setCalendarView: async (input: { view: "week" | "month" }) => {
+    calendar.preferences = { ...calendar.preferences, view: input.view };
+    return { view: input.view };
+  },
+};
+
 /** The fake API the current test renders against (read by the mocked hooks). */
 type ComposeState = RouterOutputs["gmail"]["openDraft"];
 type ComposeFields = RouterInputs["gmail"]["send"];
@@ -360,6 +442,13 @@ export const api = {
     composeDefaults.sendStatus,
   ),
   createLabel: vi.fn(composeDefaults.createLabel),
+  calendarRange: vi.fn(calendarDefaults.calendarRange),
+  calendarEvent: vi.fn(calendarDefaults.calendarEvent),
+  calendarSync: vi.fn<
+    (input: { from: string; to: string }) => ReturnType<typeof calendarDefaults.calendarSync>
+  >(calendarDefaults.calendarSync),
+  calendarPreferences: vi.fn(calendarDefaults.calendarPreferences),
+  setCalendarView: vi.fn(calendarDefaults.setCalendarView),
 };
 
 function options(key: string, queryFn: () => Promise<unknown>) {
@@ -372,6 +461,7 @@ function procedure<I>(path: string, fn: (input: I) => Promise<unknown>) {
   return {
     pathKey,
     pathFilter: () => ({ queryKey: pathKey() }),
+    queryKey: (input?: I) => [path.split("."), { input, type: "query" }],
     queryOptions: (input: I) => ({
       queryKey: [path.split("."), { input, type: "query" }],
       queryFn: () => fn(input),
@@ -403,6 +493,13 @@ export const fakeTrpc = {
     thread: procedure("gmail.thread", (input: { threadId: string }) => api.gmailThread(input)),
     labels: procedure("gmail.labels", () => api.gmailLabels()),
     drafts: procedure("gmail.drafts", () => api.drafts()),
+  },
+  calendar: {
+    range: procedure("calendar.range", (input: { from: string; to: string }) =>
+      api.calendarRange(input),
+    ),
+    event: procedure("calendar.event", (input: { id: string }) => api.calendarEvent(input)),
+    preferences: procedure("calendar.preferences", () => api.calendarPreferences()),
   },
   integrations: { list: { queryOptions: options("integrations.list", () => api.integrations()) } },
 } as unknown as RouterContext["trpc"];
@@ -445,6 +542,10 @@ export const fakeClient = {
     cancelSend: { mutate: (input: { actionId: string }) => api.cancelSend(input) },
     sendStatus: { query: (input: { actionId: string }) => api.sendStatus(input) },
     createLabel: { mutate: (input: { name: string }) => api.createLabel(input) },
+  },
+  calendar: {
+    sync: { mutate: (input: { from: string; to: string }) => api.calendarSync(input) },
+    setView: { mutate: (input: { view: "week" | "month" }) => api.setCalendarView(input) },
   },
   user: {
     dismissChecklist: { mutate: () => api.dismissChecklist() },
@@ -508,5 +609,14 @@ export function resetApi() {
     fn.mockReset();
     fn.mockImplementation(impl);
   }
+  for (const [name, impl] of Object.entries(calendarDefaults)) {
+    const fn = api[name as keyof typeof calendarDefaults] as unknown as {
+      mockReset: () => void;
+      mockImplementation: (f: unknown) => void;
+    };
+    fn.mockReset();
+    fn.mockImplementation(impl);
+  }
+  setCalendar([]);
   setMailbox([]);
 }
