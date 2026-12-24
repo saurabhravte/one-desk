@@ -22,7 +22,10 @@ export const tRPCContext = initTRPC
     errorFormatter({ shape, error }) {
       const { stack: _stack, ...data } = shape.data;
       if (error.cause instanceof ZodError) {
-        return { ...shape, message: INPUT_MESSAGE, data };
+        // Our own refinements carry plain-language messages ("The event must end after
+        // it starts."); anything else gets the generic one.
+        const custom = error.cause.issues.find((i) => i.code === "custom" && i.message);
+        return { ...shape, message: custom?.message ?? INPUT_MESSAGE, data };
       }
       if (shape.data.code === "INTERNAL_SERVER_ERROR") {
         return { ...shape, message: GENERIC_MESSAGE, data };

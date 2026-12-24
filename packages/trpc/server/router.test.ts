@@ -499,6 +499,62 @@ describe("signed-in procedures", () => {
     await asMe.calendar.setView({ view: "month" });
     expect((await asMe.calendar.preferences()).view).toBe("month");
     expect((await asOther.calendar.preferences()).view).toBe("week");
+
+    // Create, change and delete; the other person can't touch it.
+    const created = await asMe.calendar.createEvent({
+      title: "Retro",
+      startAt: "2026-12-23T11:00:00.000Z",
+      endAt: "2026-12-23T11:30:00.000Z",
+      timeZone: "UTC",
+      guests: ["sam@example.com"],
+      meet: true,
+    });
+    expect(created).toMatchObject({ invited: 1, event: { title: "Retro" } });
+    expect(created.event.meetUrl).toMatch(/^https:\/\/meet\.google\.com\//);
+    const changed = await asMe.calendar.updateEvent({
+      id: created.event.id,
+      fields: {
+        title: "Retro (longer)",
+        startAt: "2026-12-23T11:00:00.000Z",
+        endAt: "2026-12-23T12:00:00.000Z",
+        timeZone: "UTC",
+        guests: ["sam@example.com"],
+        meet: true,
+      },
+    });
+    expect(changed.before.title).toBe("Retro");
+    expect(await errorOf(asOther.calendar.deleteEvent({ id: created.event.id }))).toMatchObject({
+      code: "NOT_FOUND",
+    });
+    expect(
+      await errorOf(
+        asMe.calendar.createEvent({
+          title: "Backwards",
+          startAt: "2026-12-23T12:00:00.000Z",
+          endAt: "2026-12-23T11:00:00.000Z",
+          timeZone: "UTC",
+        }),
+      ),
+    ).toMatchObject({ code: "BAD_REQUEST" });
+    // Over HTTP the person reads the schema's own words, not Zod's.
+    const formatted = serverRouter._def._config.errorFormatter({
+      shape: { message: "raw", code: -32600, data: { code: "BAD_REQUEST", httpStatus: 400 } },
+      error: await errorOf(
+        asMe.calendar.createEvent({
+          title: "Backwards",
+          startAt: "2026-12-23T12:00:00.000Z",
+          endAt: "2026-12-23T11:00:00.000Z",
+          timeZone: "UTC",
+        }),
+      ),
+    } as never) as { message: string };
+    expect(formatted.message).toBe("The event must end after it starts.");
+    const deleted = await asMe.calendar.deleteEvent({ id: created.event.id, timeZone: "UTC" });
+    expect(deleted).toMatchObject({
+      notified: 1,
+      deleted: { title: "Retro (longer)", meet: true },
+    });
+    expect((await asMe.calendar.range(week)).events.map((e) => e.title)).toEqual(["Planning"]);
   });
 
   it("user.syncTimeZone stores the browser zone and rejects nonsense", async () => {

@@ -1,4 +1,8 @@
 import {
+  createEventInputSchema,
+  createEventOutputSchema,
+  deleteEventInputSchema,
+  deleteEventOutputSchema,
   eventDetailSchema,
   eventInputSchema,
   preferencesSchema,
@@ -6,18 +10,21 @@ import {
   rangeOutputSchema,
   setViewInputSchema,
   syncOutputSchema,
+  updateEventInputSchema,
+  updateEventOutputSchema,
 } from "@repo/services/calendar/model";
 import { zodUndefinedModel } from "../../schema";
 import { calendarService } from "../../services";
-import { protectedProcedure, router } from "../../trpc";
+import { protectedProcedure, rateLimitedProcedure, router } from "../../trpc";
 import { generatePath } from "../../utils/path-generator";
 
 const TAGS = ["Calendar"];
 const getPath = generatePath("/calendar");
 
 /**
- * Google Calendar (T4.1–T4.4 reading). Events come from OneDesk's copy of the person's
- * primary calendar; `sync` reloads a range from Google. Everything is scoped to the
+ * Google Calendar (T4.1–T4.5). Events come from OneDesk's copy of the person's primary
+ * calendar; `sync` reloads a range from Google. Creating, changing and deleting can email
+ * guests, so they share the per-person "send" limit. Everything is scoped to the
  * signed-in person by the service (and RLS).
  */
 export const calendarRouter = router({
@@ -53,4 +60,33 @@ export const calendarRouter = router({
     .input(setViewInputSchema)
     .output(setViewInputSchema)
     .mutation(({ ctx, input }) => calendarService.setView(ctx.auth.userId, input.view)),
+
+  /** Creates an event; guests get Google's invitation, Meet is added when asked. */
+  createEvent: rateLimitedProcedure("send")
+    .meta({ openapi: { method: "POST", path: getPath("/events"), tags: TAGS, protect: true } })
+    .input(createEventInputSchema)
+    .output(createEventOutputSchema)
+    .mutation(({ ctx, input }) => calendarService.createEvent(ctx.auth.userId, input)),
+
+  /** Changes an event you organise; returns how it was, for Undo. */
+  updateEvent: rateLimitedProcedure("send")
+    .meta({
+      openapi: { method: "POST", path: getPath("/events/{id}/update"), tags: TAGS, protect: true },
+    })
+    .input(updateEventInputSchema)
+    .output(updateEventOutputSchema)
+    .mutation(({ ctx, input }) =>
+      calendarService.updateEvent(ctx.auth.userId, input.id, input.fields),
+    ),
+
+  /** Deletes an event (guests told if you organise it); returns it, for Undo. */
+  deleteEvent: rateLimitedProcedure("send")
+    .meta({
+      openapi: { method: "POST", path: getPath("/events/{id}/delete"), tags: TAGS, protect: true },
+    })
+    .input(deleteEventInputSchema)
+    .output(deleteEventOutputSchema)
+    .mutation(({ ctx, input }) =>
+      calendarService.deleteEvent(ctx.auth.userId, input.id, input.timeZone),
+    ),
 });
