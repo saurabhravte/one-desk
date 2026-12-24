@@ -3,6 +3,7 @@
  * Routers and apps/api import from this file.
  */
 import AuthService from "@repo/services/auth";
+import CalendarService from "@repo/services/calendar";
 import DashboardService from "@repo/services/dashboard";
 import HistoryService from "@repo/services/history";
 import GmailService from "@repo/services/gmail";
@@ -18,4 +19,5 @@ export const dashboardService = new DashboardService();
 export const integrationsService = new IntegrationsService(historyService);
 export const gmailService = new GmailService(historyService, integrationsService);
 export const composeService = new ComposeService(historyService, gmailService);
+export const calendarService = new CalendarService(integrationsService);
 export const webhooksService = new WebhooksService(userService, historyService);

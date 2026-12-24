@@ -3,7 +3,7 @@ import { logger } from "@repo/logger";
 import { closeDatabase } from "@repo/database";
 import { env as databaseEnv } from "@repo/database/env";
 import { purgeExpiredUploads } from "@repo/services/gmail/compose";
-import { composeService, gmailService } from "@repo/trpc/server/services";
+import { calendarService, composeService, gmailService } from "@repo/trpc/server/services";
 import type { PgBoss } from "pg-boss";
 import { startJobs } from "./jobs";
 import { app as expressApplication } from "./server";
@@ -34,6 +34,7 @@ function init() {
       handlers: {
         "gmail-import": ({ userId }) => gmailService.importMail(userId),
         "gmail-send": ({ userId, actionId }) => composeService.runScheduledSend(userId, actionId),
+        "calendar-import": ({ userId }) => calendarService.importCalendar(userId),
       },
       cleanup: () => purgeExpiredUploads(),
     })

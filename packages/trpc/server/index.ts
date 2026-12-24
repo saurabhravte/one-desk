@@ -5,6 +5,7 @@ import { authRouter } from "./routes/auth/route";
 import { userRouter } from "./routes/user/route";
 import { dashboardRouter } from "./routes/dashboard/route";
 import { gmailRouter } from "./routes/gmail/route";
+import { calendarRouter } from "./routes/calendar/route";
 import { integrationsRouter } from "./routes/integrations/route";
 
 export const serverRouter = router({
@@ -14,6 +15,7 @@ export const serverRouter = router({
   dashboard: dashboardRouter,
   integrations: integrationsRouter,
   gmail: gmailRouter,
+  calendar: calendarRouter,
 });
 
 export { createContext, createContextFromToken, bearerToken } from "./context";

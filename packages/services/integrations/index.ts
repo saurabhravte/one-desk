@@ -8,7 +8,7 @@
  * while a new person just sees "Connect".
  */
 import { and, eq, inArray, type Tx } from "@repo/database";
-import { connectedAccountsTable, emailsTable } from "@repo/database/schema";
+import { calendarEventsTable, connectedAccountsTable, emailsTable } from "@repo/database/schema";
 import { logger } from "@repo/logger";
 import {
   corsairAuthProblem,
@@ -193,6 +193,9 @@ export default class IntegrationsService {
       });
       // D82: OneDesk stops showing that app's data, so its copies go too.
       if (provider === "gmail") await tx.delete(emailsTable).where(eq(emailsTable.userId, userId));
+      if (provider === "google_calendar") {
+        await tx.delete(calendarEventsTable).where(eq(calendarEventsTable.userId, userId));
+      }
       if (existing && existing.status !== "disconnected" && existing.status !== "not_connected") {
         await this.history.log(tx, userId, {
           action: "integration_disconnected",
@@ -348,9 +351,16 @@ export default class IntegrationsService {
         }
       }
     });
-    // T2.6: the first import runs in the background once Gmail works.
+    // T2.6: the first import runs in the background once Gmail / Calendar works.
     if (changes.some((c) => c.provider === "gmail" && c.status === "connected")) {
       await enqueueJob("gmail-import", { userId }, { singletonKey: `gmail-import:${userId}` });
+    }
+    if (changes.some((c) => c.provider === "google_calendar" && c.status === "connected")) {
+      await enqueueJob(
+        "calendar-import",
+        { userId },
+        { singletonKey: `calendar-import:${userId}` },
+      );
     }
     const after = await withUserTx(userId, (tx) => this.rowsFor(tx, userId));
     return new Map(after.map((r) => [r.provider, r]));

@@ -122,6 +122,46 @@ export interface GmailGateway {
   getAttachment(tenantId: string, messageId: string, partId: string): Promise<GmailFile>;
 }
 
+/** A Google Calendar event as the API returns it (the parts we use). */
+export type CalendarApiEvent = {
+  id?: string;
+  status?: "confirmed" | "tentative" | "cancelled";
+  htmlLink?: string;
+  summary?: string;
+  description?: string;
+  location?: string;
+  start?: { date?: string; dateTime?: string; timeZone?: string };
+  end?: { date?: string; dateTime?: string; timeZone?: string };
+  recurringEventId?: string;
+  recurrence?: string[];
+  attendees?: {
+    email?: string;
+    displayName?: string;
+    organizer?: boolean;
+    self?: boolean;
+    optional?: boolean;
+    resource?: boolean;
+    responseStatus?: "needsAction" | "declined" | "tentative" | "accepted";
+  }[];
+  organizer?: { email?: string; self?: boolean };
+  hangoutLink?: string;
+  conferenceData?: { entryPoints?: { entryPointType?: string; uri?: string }[] };
+  eventType?: string;
+  etag?: string;
+};
+
+/** Google Calendar through Corsair, for one person (tenant): the primary calendar. */
+export interface CalendarGateway {
+  /**
+   * One page of events overlapping [timeMin, timeMax), recurring events as their
+   * single occurrences, in start order.
+   */
+  listEvents(
+    tenantId: string,
+    options: { timeMin: string; timeMax: string; pageToken?: string; maxResults?: number },
+  ): Promise<{ items: CalendarApiEvent[]; nextPageToken: string | null }>;
+}
+
 /** Headers the import asks Gmail for (format "metadata"). */
 export const GMAIL_METADATA_HEADERS = ["From", "To", "Cc", "Subject", "Date"];
 
@@ -136,6 +176,7 @@ export function runAsAgent<T>(fn: () => T): T {
 /** Everything the rest of the code may ask of Corsair. */
 export interface CorsairGateway {
   gmail: GmailGateway;
+  calendar: CalendarGateway;
   connectionStatus(
     tenantId: string,
   ): Promise<Partial<Record<CorsairPluginId, CorsairConnectionState>>>;
@@ -305,8 +346,27 @@ function gatewayFor(corsair: CorsairInstance): CorsairGateway {
     },
   };
 
+  const calendarGateway: CalendarGateway = {
+    async listEvents(tenantId, { timeMin, timeMax, pageToken, maxResults = 250 }) {
+      const res = await tenant(tenantId).googlecalendar.api.events.getMany({
+        calendarId: "primary",
+        timeMin,
+        timeMax,
+        singleEvents: true,
+        orderBy: "startTime",
+        maxResults,
+        ...(pageToken ? { pageToken } : {}),
+      });
+      return {
+        items: (res.items ?? []) as CalendarApiEvent[],
+        nextPageToken: res.nextPageToken ?? null,
+      };
+    },
+  };
+
   return {
     gmail: gmailGateway,
+    calendar: calendarGateway,
     async connectionStatus(tenantId) {
       const status = await corsair.manage.connectionStatus.get({ tenantId });
       const out: Partial<Record<CorsairPluginId, CorsairConnectionState>> = {};

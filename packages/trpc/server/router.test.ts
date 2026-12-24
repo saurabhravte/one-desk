@@ -28,7 +28,7 @@ vi.mock("@repo/services/clients/clerk", async (importOriginal) => ({
 }));
 
 import { setCorsairForTests, type CorsairGateway } from "@repo/services/clients/corsair";
-import { createFakeMailbox } from "@repo/services/fake-corsair";
+import { createFakeCalendar, createFakeMailbox, timedEvent } from "@repo/services/fake-corsair";
 import { RecordingQueue, setJobQueue } from "@repo/services/utils/jobs";
 import { connectedAccountsTable } from "@repo/database/schema";
 import { composeService, gmailService } from "./services";
@@ -242,6 +242,7 @@ describe("signed-in procedures", () => {
 
     const gateway: CorsairGateway = {
       gmail: createFakeMailbox().gateway,
+      calendar: createFakeCalendar().gateway,
       connectionStatus: vi.fn(async () => ({ gmail: "missing_credentials" as const })),
       createConnectLink: vi.fn(async () => ({
         connectUrl: "https://hub.corsair.test/c/1",
@@ -306,6 +307,7 @@ describe("signed-in procedures", () => {
     });
     setCorsairForTests({
       gmail: mailbox.gateway,
+      calendar: createFakeCalendar().gateway,
       connectionStatus: vi.fn(async () => ({ gmail: "connected" as const })),
       createConnectLink: vi.fn(),
       disconnect: vi.fn(),
@@ -355,6 +357,7 @@ describe("signed-in procedures", () => {
     });
     setCorsairForTests({
       gmail: mailbox.gateway,
+      calendar: createFakeCalendar().gateway,
       connectionStatus: vi.fn(async () => ({ gmail: "connected" as const })),
       createConnectLink: vi.fn(),
       disconnect: vi.fn(),
@@ -425,6 +428,77 @@ describe("signed-in procedures", () => {
     expect(await errorOf(asMe.gmail.createLabel({ name: "  " }))).toMatchObject({
       code: "BAD_REQUEST",
     });
+  });
+
+  it("calendar: a week, one event, reload and week/month, and nothing crosses to another person", async () => {
+    const me = await seedUser("user_me");
+    const other = await seedUser("user_other");
+    const asMe = createCaller(createContextFromToken(signTestSessionToken({ sub: "user_me" })));
+    const asOther = createCaller(
+      createContextFromToken(signTestSessionToken({ sub: "user_other" })),
+    );
+    const week = { from: "2026-12-21T00:00:00.000Z", to: "2026-12-28T00:00:00.000Z" };
+
+    // Not connected: an empty week that says so.
+    expect(await asMe.calendar.range(week)).toEqual({
+      events: [],
+      sync: { connected: false, importing: false, lastSyncedAt: null },
+    });
+
+    const calendar = createFakeCalendar({ owner: me.userId });
+    calendar.add(
+      timedEvent("e1", "2026-12-23T09:00:00.000Z", 30, {
+        summary: "Planning",
+        description: "Bring the numbers",
+        hangoutLink: "https://meet.google.com/abc-defg-hij",
+      }),
+    );
+    setCorsairForTests({
+      gmail: createFakeMailbox().gateway,
+      calendar: calendar.gateway,
+      connectionStatus: vi.fn(async () => ({ googlecalendar: "connected" as const })),
+      createConnectLink: vi.fn(),
+      disconnect: vi.fn(),
+      accountEmail: vi.fn(async () => null),
+      deliveryHandler: vi.fn(),
+    });
+    for (const { userId } of [me, other]) {
+      await systemDb.insert(connectedAccountsTable).values({
+        userId,
+        provider: "google_calendar",
+        status: "connected",
+        backfilledAt: new Date(),
+      });
+    }
+
+    expect(await asMe.calendar.sync(week)).toMatchObject({ changed: 1, importStarted: false });
+    const { events } = await asMe.calendar.range(week);
+    expect(events.map((e) => [e.title, e.meetUrl])).toEqual([
+      ["Planning", "https://meet.google.com/abc-defg-hij"],
+    ]);
+    expect((await asMe.calendar.event({ id: events[0]!.id })).description).toBe(
+      "Bring the numbers",
+    );
+
+    // The other person sees none of it, even by id, and reloading theirs changes nothing of mine.
+    expect((await asOther.calendar.range(week)).events).toEqual([]);
+    expect(await errorOf(asOther.calendar.event({ id: events[0]!.id }))).toMatchObject({
+      code: "NOT_FOUND",
+      message: "That event isn't in your calendar any more.",
+    });
+    await asOther.calendar.sync(week);
+    expect((await asMe.calendar.range(week)).events).toHaveLength(1);
+
+    // A range that is too long is refused before anything runs.
+    expect(
+      await errorOf(asMe.calendar.range({ from: week.from, to: "2027-06-01T00:00:00.000Z" })),
+    ).toMatchObject({ code: "BAD_REQUEST" });
+
+    // Week or month is remembered per person.
+    expect(await asMe.calendar.preferences()).toEqual({ view: "week", weekStartsOn: 1 });
+    await asMe.calendar.setView({ view: "month" });
+    expect((await asMe.calendar.preferences()).view).toBe("month");
+    expect((await asOther.calendar.preferences()).view).toBe("week");
   });
 
   it("user.syncTimeZone stores the browser zone and rejects nonsense", async () => {

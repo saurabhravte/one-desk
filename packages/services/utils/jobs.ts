@@ -5,13 +5,15 @@
  */
 import { logger } from "@repo/logger";
 
-export const JOB_NAMES = ["gmail-import", "gmail-send"] as const;
+export const JOB_NAMES = ["gmail-import", "gmail-send", "calendar-import"] as const;
 export type JobName = (typeof JOB_NAMES)[number];
 /** Job data never carries secrets or mail content: who it's for, and row ids. */
 export type JobDataMap = {
   "gmail-import": { userId: string };
   /** Sends the draft behind a `scheduled_actions` row once the undo window ends (D84). */
   "gmail-send": { userId: string; actionId: string };
+  /** First Calendar import: 30 days back, 180 ahead (T2.6, Phase 4). */
+  "calendar-import": { userId: string };
 };
 export type JobData<N extends JobName = JobName> = JobDataMap[N];
 export type EnqueueOptions = {

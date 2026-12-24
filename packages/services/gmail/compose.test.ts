@@ -15,7 +15,12 @@ import {
 import { testDatabaseUrls, truncateAppTables } from "@repo/database/testing";
 import { beforeEach, describe, expect, it } from "vitest";
 import type { CorsairGateway } from "../clients/corsair";
-import { createFakeMailbox, parseRawMessage, type FakeMessage } from "../fake-corsair";
+import {
+  createFakeCalendar,
+  createFakeMailbox,
+  parseRawMessage,
+  type FakeMessage,
+} from "../fake-corsair";
 import HistoryService from "../history";
 import IntegrationsService from "../integrations";
 import UserService from "../user";
@@ -44,6 +49,7 @@ let compose: ComposeService;
 function gateway(): CorsairGateway {
   return {
     gmail: mailbox.gateway,
+    calendar: createFakeCalendar().gateway,
     connectionStatus: async () => ({ gmail: "connected" }),
     createConnectLink: async () => ({ connectUrl: "https://hub.test/x", expiresAt: null }),
     disconnect: async () => ({ disconnected: true }),

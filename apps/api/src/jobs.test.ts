@@ -18,7 +18,7 @@ let boss: PgBoss;
 beforeAll(async () => {
   boss = await startJobs({
     connectionString: process.env.DATABASE_SYSTEM_URL!,
-    handlers: { "gmail-import": handler, "gmail-send": send },
+    handlers: { "gmail-import": handler, "gmail-send": send, "calendar-import": handler },
     pollingIntervalSeconds: 0.5,
   });
 }, 30_000);

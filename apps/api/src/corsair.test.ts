@@ -11,7 +11,7 @@ import {
   setCorsairForTests,
   type CorsairGateway,
 } from "@repo/services/clients/corsair";
-import { createFakeMailbox } from "@repo/services/fake-corsair";
+import { createFakeCalendar, createFakeMailbox } from "@repo/services/fake-corsair";
 import { parseRateLimitConfig } from "@repo/services/utils/rate-limit";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { parseApiEnv } from "./env";
@@ -37,6 +37,7 @@ afterEach(async () => {
 function fakeGateway(onDelivery: (raw: string) => void): CorsairGateway {
   return {
     gmail: createFakeMailbox().gateway,
+    calendar: createFakeCalendar().gateway,
     connectionStatus: vi.fn(),
     createConnectLink: vi.fn(),
     disconnect: vi.fn(),

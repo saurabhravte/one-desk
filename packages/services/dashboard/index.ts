@@ -3,8 +3,25 @@
  * Greeting and quote come from the user's own data; mail and meetings come from the
  * Gmail (Phase 3) and Calendar (Phase 4) services once those exist.
  */
-import { and, asc, count, desc, eq, gt, gte, sql, type SQL, type Tx } from "@repo/database";
 import {
+  and,
+  asc,
+  count,
+  desc,
+  eq,
+  gt,
+  gte,
+  lt,
+  lte,
+  ne,
+  or,
+  isNull,
+  sql,
+  type SQL,
+  type Tx,
+} from "@repo/database";
+import {
+  calendarEventsTable,
   connectedAccountsTable,
   emailPriorityTable,
   emailsTable,
@@ -19,6 +36,7 @@ import {
   dateRange,
   greetingPeriod,
   localDateKey,
+  localDayRange,
   localHour,
   monthBounds,
   startOfWeek,
@@ -34,6 +52,9 @@ import type {
 const WEEK_MS = 7 * 24 * 60 * 60 * 1000;
 /** Rows in the dashboard's mail table and "missed" card. */
 const DASHBOARD_MAIL_ROWS = 8;
+/** Meetings listed as upcoming (next 24 h) or missed. */
+const DASHBOARD_MEETING_ROWS = 5;
+const DAY_MS = 24 * 60 * 60 * 1000;
 
 /** FNV-1a 32-bit: a small, stable hash so the quote pick is the same all day. */
 export function stableHash(input: string): number {
@@ -105,7 +126,7 @@ export default class DashboardService {
         this.aiActionsSince(tx, userId, new Date(now.getTime() - WEEK_MS)),
         this.activity(tx, userId, timeZone, activityRange(localDate, weekStartsOn), now),
         this.mailPart(tx, userId, connected.has("gmail"), lastSeenAt),
-        this.calendarPart(connected.has("google_calendar")),
+        this.calendarPart(tx, userId, connected.has("google_calendar"), timeZone, lastSeenAt, now),
       ]);
 
       return {
@@ -294,8 +315,75 @@ export default class DashboardService {
     };
   }
 
-  /** Calendar's part. Meetings arrive with the Calendar module (Phase 4). */
-  private async calendarPart(connected: boolean): Promise<CalendarPart> {
-    return { connected, missed: [], upcoming: [], meetingsToday: null };
+  /**
+   * Calendar's part. A meeting is a timed event you haven't declined (all-day events
+   * are days off, birthdays and the like). Missed: ended while you were away.
+   */
+  private async calendarPart(
+    tx: Tx,
+    userId: string,
+    connected: boolean,
+    timeZone: string,
+    lastSeenAt: Date | null,
+    now: Date,
+  ): Promise<CalendarPart> {
+    const empty: CalendarPart = { connected, missed: [], upcoming: [], meetingsToday: null };
+    if (!connected) return empty;
+    const [account] = await tx
+      .select({ backfilledAt: connectedAccountsTable.backfilledAt })
+      .from(connectedAccountsTable)
+      .where(
+        and(
+          eq(connectedAccountsTable.userId, userId),
+          eq(connectedAccountsTable.provider, "google_calendar"),
+        ),
+      );
+    const e = calendarEventsTable;
+    const meeting = and(
+      eq(e.userId, userId),
+      eq(e.allDay, false),
+      or(isNull(e.myResponse), ne(e.myResponse, "declined")),
+    );
+    const today = localDayRange(now, timeZone);
+    const [counts] = await tx
+      .select({
+        total: sql<number>`count(*)::int`,
+        today: sql<number>`count(*) filter (where ${e.startAt} < ${today.end} and ${e.endAt} > ${today.start})::int`,
+      })
+      .from(e)
+      .where(meeting);
+    // Still importing and nothing saved yet: "not available" rather than a false zero.
+    if (!account?.backfilledAt && !counts?.total) return empty;
+
+    const rows = (where: SQL | undefined, newestFirst: boolean) =>
+      tx
+        .select({
+          id: e.id,
+          title: e.title,
+          startAt: e.startAt,
+          endAt: e.endAt,
+          meetUrl: e.meetUrl,
+        })
+        .from(e)
+        .where(and(meeting, where))
+        .orderBy(newestFirst ? desc(e.startAt) : asc(e.startAt))
+        .limit(DASHBOARD_MEETING_ROWS);
+    const [upcoming, missed] = await Promise.all([
+      rows(and(gt(e.endAt, now), lt(e.startAt, new Date(now.getTime() + DAY_MS))), false),
+      lastSeenAt ? rows(and(gt(e.endAt, lastSeenAt), lte(e.endAt, now)), true) : [],
+    ]);
+    const toMeeting = (r: (typeof upcoming)[number]): DashboardMeeting => ({
+      id: r.id,
+      title: r.title,
+      startAt: r.startAt.toISOString(),
+      endAt: r.endAt.toISOString(),
+      meetUrl: r.meetUrl,
+    });
+    return {
+      connected,
+      upcoming: upcoming.map(toMeeting),
+      missed: missed.map(toMeeting),
+      meetingsToday: counts?.today ?? 0,
+    };
   }
 }

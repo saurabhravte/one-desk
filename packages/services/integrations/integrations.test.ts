@@ -9,7 +9,7 @@ import { connectedAccountsTable, historyLogTable } from "@repo/database/schema";
 import { testDatabaseUrls, truncateAppTables } from "@repo/database/testing";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { CorsairConnectionState, CorsairGateway, CorsairPluginId } from "../clients/corsair";
-import { createFakeMailbox } from "../fake-corsair";
+import { createFakeCalendar, createFakeMailbox } from "../fake-corsair";
 import HistoryService from "../history";
 import UserService from "../user";
 import IntegrationsService, { PENDING_CONNECT_TTL_MS, nextStatus } from "./index";
@@ -24,6 +24,7 @@ function fakeCorsair() {
   const emails = new Map<string, string>();
   const gateway = {
     gmail: createFakeMailbox().gateway,
+    calendar: createFakeCalendar().gateway,
     connectionStatus: vi.fn(async (tenantId: string) => ({
       gmail: "missing_credentials" as const,
       googlecalendar: "missing_credentials" as const,

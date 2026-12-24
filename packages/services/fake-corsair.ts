@@ -7,6 +7,8 @@
  */
 import { vi } from "vitest";
 import type {
+  CalendarApiEvent,
+  CalendarGateway,
   GmailApiLabel,
   GmailApiMessage,
   GmailDraftRef,
@@ -333,5 +335,64 @@ export function createFakeMailbox(options: { owner?: string } = {}) {
     setNow(date: Date) {
       now.value = date;
     },
+  };
+}
+
+/**
+ * An in-memory Google Calendar (primary calendar) for tests. Events are stored as the
+ * API returns them; `listEvents` filters by overlap with [timeMin, timeMax) the way
+ * Google does (all-day events by their dates, read as UTC), sorts by start and pages.
+ * `owner`: as for the mailbox, other tenants see an empty calendar.
+ */
+export function createFakeCalendar(options: { owner?: string; pageSize?: number } = {}) {
+  const events = new Map<string, CalendarApiEvent>();
+  const startOf = (e: CalendarApiEvent) =>
+    Date.parse(e.start?.dateTime ?? `${e.start?.date ?? "1970-01-01"}T00:00:00Z`);
+  const endOf = (e: CalendarApiEvent) =>
+    Date.parse(e.end?.dateTime ?? `${e.end?.date ?? "1970-01-01"}T00:00:00Z`);
+
+  const gateway = {
+    listEvents: vi.fn<CalendarGateway["listEvents"]>(async (tenant, o) => {
+      if (options.owner && tenant !== options.owner) return { items: [], nextPageToken: null };
+      const from = Date.parse(o.timeMin);
+      const to = Date.parse(o.timeMax);
+      const matching = [...events.values()]
+        .filter((e) => e.status !== "cancelled" && endOf(e) > from && startOf(e) < to)
+        .sort((a, b) => startOf(a) - startOf(b));
+      const size = Math.min(o.maxResults ?? 250, options.pageSize ?? 250);
+      const offset = o.pageToken ? Number(o.pageToken) : 0;
+      const items = matching.slice(offset, offset + size);
+      const next = offset + size < matching.length ? String(offset + size) : null;
+      return { items: structuredClone(items), nextPageToken: next };
+    }),
+  } satisfies CalendarGateway;
+
+  return {
+    gateway,
+    add(...list: CalendarApiEvent[]) {
+      for (const e of list) events.set(e.id!, { status: "confirmed", ...e });
+    },
+    get: (id: string) => events.get(id),
+    remove: (id: string) => events.delete(id),
+  };
+}
+
+/** A timed event from `start` for `minutes` (ISO instants), for tests. */
+export function timedEvent(
+  id: string,
+  start: string,
+  minutes: number,
+  extra: Partial<CalendarApiEvent> = {},
+): CalendarApiEvent {
+  const end = new Date(Date.parse(start) + minutes * 60_000).toISOString();
+  return {
+    id,
+    summary: `Event ${id}`,
+    start: { dateTime: start, timeZone: "UTC" },
+    end: { dateTime: end, timeZone: "UTC" },
+    htmlLink: `https://www.google.com/calendar/event?eid=${id}`,
+    organizer: { email: "me@gmail.test", self: true },
+    etag: '"1"',
+    ...extra,
   };
 }

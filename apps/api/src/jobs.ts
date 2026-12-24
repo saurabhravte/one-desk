@@ -22,11 +22,14 @@ const QUEUE_OPTIONS: Record<
   "gmail-import": { retryLimit: 3, retryDelay: 60, expireInSeconds: 30 * 60 },
   // A send is one Gmail call. It only throws when woken before it's due, so retry soon.
   "gmail-send": { retryLimit: 5, retryDelay: 5, expireInSeconds: 2 * 60 },
+  // 211 days of events is a few pages of 250: minutes at most.
+  "calendar-import": { retryLimit: 3, retryDelay: 60, expireInSeconds: 10 * 60 },
 };
 
 const DATA_SCHEMAS: { [N in JobName]: z.ZodType<JobData<N>> } = {
   "gmail-import": z.object({ userId: z.uuid() }),
   "gmail-send": z.object({ userId: z.uuid(), actionId: z.uuid() }),
+  "calendar-import": z.object({ userId: z.uuid() }),
 };
 
 /** Hourly: removes attachment uploads older than a day (D85). */
