@@ -78,6 +78,20 @@
       "when": 1797836415646,
       "tag": "0010_compose_security",
       "breakpoints": true
+    },
+    {
+      "idx": 11,
+      "version": "7",
+      "when": 1798116529361,
+      "tag": "0011_calendar",
+      "breakpoints": true
+    },
+    {
+      "idx": 12,
+      "version": "7",
+      "when": 1798116530069,
+      "tag": "0012_calendar_security",
+      "breakpoints": true
     }
   ]
 }

@@ -70,6 +70,15 @@ beforeEach(async () => {
        VALUES ($1, 'send_email', '{"draftId":"r1","uploadIds":[],"subject":"Hi","recipients":[]}', now())`,
       [id],
     );
+    const { rows: calendar } = await system.query(
+      "INSERT INTO connected_accounts (user_id, provider, status) VALUES ($1, 'google_calendar', 'connected') RETURNING id",
+      [id],
+    );
+    await system.query(
+      `INSERT INTO calendar_events (user_id, connected_account_id, external_id, title, start_at, end_at)
+       VALUES ($1, $2, $3, 'Standup', now(), now() + interval '30 minutes')`,
+      [id, calendar[0].id, `evt_${id.slice(0, 8)}`],
+    );
     await system.query(
       "INSERT INTO mail_uploads (user_id, filename, mime_type, size, data) VALUES ($1, 'a.txt', 'text/plain', 2, 'hi'::bytea)",
       [id],
@@ -98,6 +107,7 @@ describe("row-level security", () => {
                 AND col.column_name = 'user_id'))
       ORDER BY 1`);
     expect(rows.map((r) => r.table)).toEqual([
+      "calendar_events",
       "connected_accounts",
       "email_priority",
       "emails",
@@ -123,8 +133,9 @@ describe("row-level security", () => {
         "email_priority",
         "scheduled_actions",
         "mail_uploads",
+        "calendar_events",
       ]) {
-        const { rows } = await user.query(`SELECT user_id FROM ${table}`);
+        const { rows } = await user.query(`SELECT DISTINCT user_id FROM ${table}`);
         expect(rows, table).toEqual([{ user_id: userA }]);
       }
       const users = await user.query("SELECT id FROM users");
@@ -144,6 +155,7 @@ describe("row-level security", () => {
       "email_priority",
       "scheduled_actions",
       "mail_uploads",
+      "calendar_events",
     ]) {
       const { rows } = await user.query(`SELECT 1 FROM ${table}`);
       expect(rows, table).toHaveLength(0);
@@ -194,6 +206,55 @@ describe("row-level security", () => {
       [userB],
     );
     expect(rows[0].n).toBe(1);
+  });
+
+  it("never lets one person see, change or delete another's calendar", async () => {
+    const seen = await asUser(user, userA, () =>
+      user.query("SELECT title FROM calendar_events WHERE user_id = $1", [userB]),
+    );
+    expect(seen.rows).toEqual([]);
+    const changed = await asUser(user, userA, () =>
+      user.query("UPDATE calendar_events SET title = 'Mine now' WHERE user_id = $1", [userB]),
+    );
+    expect(changed.rowCount).toBe(0);
+    const deleted = await asUser(user, userA, () =>
+      user.query("DELETE FROM calendar_events WHERE user_id = $1", [userB]),
+    );
+    expect(deleted.rowCount).toBe(0);
+    await expect(
+      asUser(user, userA, async () => {
+        const { rows } = await user.query(
+          "SELECT id FROM connected_accounts WHERE provider = 'google_calendar'",
+        );
+        await user.query(
+          `INSERT INTO calendar_events (user_id, connected_account_id, external_id, start_at, end_at)
+           VALUES ($1, $2, 'planted', now(), now())`,
+          [userB, rows[0].id],
+        );
+      }),
+    ).rejects.toThrow(/row-level security/);
+    const { rows } = await system.query("SELECT title FROM calendar_events WHERE user_id = $1", [
+      userB,
+    ]);
+    expect(rows).toEqual([{ title: "Standup" }]);
+  });
+
+  it("refuses an event that ends before it starts, and non-https links", async () => {
+    const { rows } = await system.query(
+      "SELECT id FROM connected_accounts WHERE user_id = $1 AND provider = 'google_calendar'",
+      [userA],
+    );
+    const insert = (end: string, link: string | null) =>
+      system.query(
+        `INSERT INTO calendar_events (user_id, connected_account_id, external_id, start_at, end_at, meet_url)
+         VALUES ($1, $2, gen_random_uuid()::text, '2026-12-24T10:00Z', $3, $4)`,
+        [userA, rows[0].id, end, link],
+      );
+    await expect(insert("2026-12-24T09:00Z", null)).rejects.toThrow(/end_after_start/);
+    await expect(insert("2026-12-24T11:00Z", "javascript:alert(1)")).rejects.toThrow(/links_https/);
+    await expect(
+      insert("2026-12-24T10:00Z", "https://meet.google.com/abc-defg-hij"),
+    ).resolves.toBeDefined();
   });
 
   it("never lets one person cancel another's send or read their attachments", async () => {
@@ -309,6 +370,7 @@ describe("schema housekeeping", () => {
       "email_priority",
       "scheduled_actions",
       "mail_uploads",
+      "calendar_events",
     ]) {
       const { rows } = await system.query(
         `SELECT count(*)::int AS n FROM ${table} WHERE user_id = $1`,

@@ -7,3 +7,4 @@ export * from "./models/corsair";
 export * from "./models/rate-limit";
 export * from "./models/integrations";
 export * from "./models/gmail";
+export * from "./models/calendar";
