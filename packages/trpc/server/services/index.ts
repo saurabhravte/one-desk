@@ -19,5 +19,5 @@ export const dashboardService = new DashboardService();
 export const integrationsService = new IntegrationsService(historyService);
 export const gmailService = new GmailService(historyService, integrationsService);
 export const composeService = new ComposeService(historyService, gmailService);
-export const calendarService = new CalendarService(integrationsService);
+export const calendarService = new CalendarService(historyService, integrationsService);
 export const webhooksService = new WebhooksService(userService, historyService);

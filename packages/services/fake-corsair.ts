@@ -346,14 +346,23 @@ export function createFakeMailbox(options: { owner?: string } = {}) {
  */
 export function createFakeCalendar(options: { owner?: string; pageSize?: number } = {}) {
   const events = new Map<string, CalendarApiEvent>();
+  /** Emails Google would have sent: one entry per write with sendUpdates "all". */
+  const notified: { eventId: string; kind: "update" | "cancel"; to: string[] }[] = [];
+  let seq = 0;
   const startOf = (e: CalendarApiEvent) =>
     Date.parse(e.start?.dateTime ?? `${e.start?.date ?? "1970-01-01"}T00:00:00Z`);
   const endOf = (e: CalendarApiEvent) =>
     Date.parse(e.end?.dateTime ?? `${e.end?.date ?? "1970-01-01"}T00:00:00Z`);
+  const owns = (tenant: string) => !options.owner || tenant === options.owner;
+  const missing = () => gmailError(404, "Not Found");
+  const guests = (e: CalendarApiEvent) =>
+    (e.attendees ?? []).filter((a) => !a.self && a.email).map((a) => a.email!);
+  const nextEtag = (e: CalendarApiEvent | undefined) =>
+    `"${Number(String(e?.etag ?? '"0"').replaceAll('"', "")) + 1}"`;
 
   const gateway = {
     listEvents: vi.fn<CalendarGateway["listEvents"]>(async (tenant, o) => {
-      if (options.owner && tenant !== options.owner) return { items: [], nextPageToken: null };
+      if (!owns(tenant)) return { items: [], nextPageToken: null };
       const from = Date.parse(o.timeMin);
       const to = Date.parse(o.timeMax);
       const matching = [...events.values()]
@@ -365,15 +374,72 @@ export function createFakeCalendar(options: { owner?: string; pageSize?: number 
       const next = offset + size < matching.length ? String(offset + size) : null;
       return { items: structuredClone(items), nextPageToken: next };
     }),
+    getEvent: vi.fn<CalendarGateway["getEvent"]>(async (tenant, id) => {
+      const e = owns(tenant) ? events.get(id) : undefined;
+      if (!e || e.status === "cancelled") throw missing();
+      return structuredClone(e);
+    }),
+    // Like Corsair 0.2.69: no query parameters, so no emails and no Meet link.
+    createEvent: vi.fn<CalendarGateway["createEvent"]>(async (tenant, body) => {
+      if (!owns(tenant)) throw gmailError(403, "Forbidden");
+      seq += 1;
+      const id = `new${seq}`;
+      const { conferenceData: _ignored, ...rest } = body;
+      const event: CalendarApiEvent = {
+        ...rest,
+        id,
+        status: "confirmed",
+        etag: '"1"',
+        htmlLink: `https://www.google.com/calendar/event?eid=${id}`,
+        organizer: { email: "me@gmail.test", self: true },
+      };
+      events.set(id, event);
+      return structuredClone(event);
+    }),
+    updateEvent: vi.fn<CalendarGateway["updateEvent"]>(async (tenant, id, body, o) => {
+      const before = owns(tenant) ? events.get(id) : undefined;
+      if (!before || before.status === "cancelled") throw missing();
+      const event: CalendarApiEvent = { ...structuredClone(body), id, etag: nextEtag(before) };
+      if (o.conferenceDataVersion === 1) {
+        if (body.conferenceData?.createRequest) {
+          const uri = `https://meet.google.com/${id}-meet`;
+          event.hangoutLink = uri;
+          event.conferenceData = { entryPoints: [{ entryPointType: "video", uri }] };
+        } else {
+          delete event.hangoutLink;
+          delete event.conferenceData;
+        }
+      } else {
+        // Version 0: Google keeps the conference whatever the body says.
+        delete event.hangoutLink;
+        delete event.conferenceData;
+        if (before.hangoutLink) event.hangoutLink = before.hangoutLink;
+        if (before.conferenceData) event.conferenceData = before.conferenceData;
+      }
+      events.set(id, event);
+      const to = [...new Set([...guests(before), ...guests(event)])];
+      if (o.sendUpdates === "all" && to.length) notified.push({ eventId: id, kind: "update", to });
+      return structuredClone(event);
+    }),
+    deleteEvent: vi.fn<CalendarGateway["deleteEvent"]>(async (tenant, id, o) => {
+      const before = owns(tenant) ? events.get(id) : undefined;
+      if (!before || before.status === "cancelled") throw gmailError(410, "Deleted");
+      events.delete(id);
+      if (o.sendUpdates === "all" && guests(before).length) {
+        notified.push({ eventId: id, kind: "cancel", to: guests(before) });
+      }
+    }),
   } satisfies CalendarGateway;
 
   return {
     gateway,
+    notified,
     add(...list: CalendarApiEvent[]) {
       for (const e of list) events.set(e.id!, { status: "confirmed", ...e });
     },
     get: (id: string) => events.get(id),
     remove: (id: string) => events.delete(id),
+    all: () => [...events.values()],
   };
 }
 

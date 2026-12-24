@@ -145,10 +145,18 @@ export type CalendarApiEvent = {
   }[];
   organizer?: { email?: string; self?: boolean };
   hangoutLink?: string;
-  conferenceData?: { entryPoints?: { entryPointType?: string; uri?: string }[] };
+  conferenceData?: {
+    entryPoints?: { entryPointType?: string; uri?: string }[];
+    createRequest?: { requestId?: string; conferenceSolutionKey?: { type?: string } };
+  } | null;
   eventType?: string;
   etag?: string;
+  /** Other fields Google keeps (reminders, colour, …) pass through untouched. */
+  [key: string]: unknown;
 };
+
+/** Who Google emails about a change: everyone on the event, or nobody. */
+export type SendUpdates = "all" | "none";
 
 /** Google Calendar through Corsair, for one person (tenant): the primary calendar. */
 export interface CalendarGateway {
@@ -160,6 +168,28 @@ export interface CalendarGateway {
     tenantId: string,
     options: { timeMin: string; timeMax: string; pageToken?: string; maxResults?: number },
   ): Promise<{ items: CalendarApiEvent[]; nextPageToken: string | null }>;
+  /** The whole event as Google keeps it (for a full update that loses nothing). */
+  getEvent(tenantId: string, eventId: string): Promise<CalendarApiEvent>;
+  /**
+   * Creates an event. Corsair's create sends no query parameters, so Google emails
+   * nobody and ignores a Meet request here: add guests and Meet with `updateEvent`.
+   */
+  createEvent(tenantId: string, event: CalendarApiEvent): Promise<CalendarApiEvent>;
+  /**
+   * Replaces the event (PUT). `conferenceDataVersion: 1` applies `conferenceData` (a
+   * Meet request, or removing it); leave it out to keep the conference as it is.
+   */
+  updateEvent(
+    tenantId: string,
+    eventId: string,
+    event: CalendarApiEvent,
+    options: { sendUpdates: SendUpdates; conferenceDataVersion?: 1 },
+  ): Promise<CalendarApiEvent>;
+  deleteEvent(
+    tenantId: string,
+    eventId: string,
+    options: { sendUpdates: SendUpdates },
+  ): Promise<void>;
 }
 
 /** Headers the import asks Gmail for (format "metadata"). */
@@ -204,18 +234,21 @@ export type CorsairSecrets = { kek: string; projectApiKey: string; signingSecret
 
 function build(secrets: CorsairSecrets) {
   installAttachmentSink();
-  // D80: our own UI actions are allowed; the assistant is tightened with runAsAgent.
-  const cautious = { permissions: { mode: "cautious" as const } };
+  // D80: our own UI actions are allowed (cautious); the assistant is tightened with runAsAgent.
   // D83: Discard (drafts.delete) for people; still denied under runAsAgent.
   const gmailPermissions = {
     permissions: { mode: "cautious" as const, overrides: { "drafts.delete": "allow" as const } },
+  };
+  // D89: Delete event (events.delete, destructive) for people; still denied to the assistant.
+  const calendarPermissions = {
+    permissions: { mode: "cautious" as const, overrides: { "events.delete": "allow" as const } },
   };
   return createCorsair({
     multiTenancy: true,
     database: getCorsairPool(),
     kek: secrets.kek,
     encryptDataAtRest: true,
-    plugins: [gmail(gmailPermissions), googlecalendar(cautious)],
+    plugins: [gmail(gmailPermissions), googlecalendar(calendarPermissions)],
     permissions: { mode: "asynchronous", timeout: "15m", onTimeout: "deny" },
     hub: {
       projectApiKey: secrets.projectApiKey,
@@ -361,6 +394,38 @@ function gatewayFor(corsair: CorsairInstance): CorsairGateway {
         items: (res.items ?? []) as CalendarApiEvent[],
         nextPageToken: res.nextPageToken ?? null,
       };
+    },
+    async getEvent(tenantId, eventId) {
+      const res = await tenant(tenantId).googlecalendar.api.events.get({
+        calendarId: "primary",
+        id: eventId,
+      });
+      return res as CalendarApiEvent;
+    },
+    async createEvent(tenantId, event) {
+      // Corsair's schema has no conferenceData; it passes the body through as given.
+      const res = await tenant(tenantId).googlecalendar.api.events.create({
+        calendarId: "primary",
+        event: event as never,
+      });
+      return res as CalendarApiEvent;
+    },
+    async updateEvent(tenantId, eventId, event, { sendUpdates, conferenceDataVersion }) {
+      const res = await tenant(tenantId).googlecalendar.api.events.update({
+        calendarId: "primary",
+        id: eventId,
+        event: event as never,
+        sendUpdates,
+        ...(conferenceDataVersion ? { conferenceDataVersion } : {}),
+      });
+      return res as CalendarApiEvent;
+    },
+    async deleteEvent(tenantId, eventId, { sendUpdates }) {
+      await tenant(tenantId).googlecalendar.api.events.delete({
+        calendarId: "primary",
+        id: eventId,
+        sendUpdates,
+      });
     },
   };
 

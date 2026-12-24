@@ -70,6 +70,25 @@ describe("permissions (D80, D83)", () => {
     );
     expect(asAgent).not.toBe("reached Gmail");
   });
+
+  it("lets a person delete an event, but blocks the assistant from doing it (D89)", async () => {
+    const tenant = randomUUID();
+    const asPerson = await gateway.calendar
+      .deleteEvent(tenant, "evt1", { sendUpdates: "none" })
+      .then(
+        () => "called",
+        (error: unknown) => (corsairAuthProblem(error) ? "reached Google" : String(error)),
+      );
+    expect(asPerson).toBe("reached Google");
+    const asAgent = await runAsAgent(() =>
+      gateway.calendar.deleteEvent(tenant, "evt1", { sendUpdates: "none" }),
+    ).then(
+      () => "blocked quietly",
+      (error: unknown) =>
+        corsairAuthProblem(error) ? "reached Google" : `blocked: ${String(error)}`,
+    );
+    expect(asAgent).not.toBe("reached Google");
+  });
 });
 
 describe("attachments over Corsair's inline limit", () => {

@@ -10,6 +10,7 @@
  *   and removed events alike. This needs no sync token (the plugin has none) and keeps
  *   recurring events right however a series was changed.
  */
+import { randomUUID } from "node:crypto";
 import { and, eq, gt, inArray, lt, notInArray, or, sql, type Tx } from "@repo/database";
 import {
   calendarEventsTable,
@@ -17,13 +18,29 @@ import {
   userSettingsTable,
 } from "@repo/database/schema";
 import { logger } from "@repo/logger";
-import { getCorsair, type CorsairGateway } from "../clients/corsair";
+import {
+  getCorsair,
+  type CalendarApiEvent,
+  type CorsairGateway,
+  type SendUpdates,
+} from "../clients/corsair";
+import type HistoryService from "../history";
 import type IntegrationsService from "../integrations";
+import { httpStatus } from "../gmail";
 import { withUserTx } from "../utils/db-context";
-import { AppError, UpstreamError, ValidationError } from "../utils/errors";
+import {
+  AppError,
+  ForbiddenError,
+  IntegrationNotConnectedError,
+  UpstreamError,
+  ValidationError,
+} from "../utils/errors";
 import { enqueueJob } from "../utils/jobs";
 import {
+  eventFieldsSchema,
   rangeInputSchema,
+  type EventFields,
+  type EventFieldsInput,
   type CalendarPreferences,
   type CalendarSyncOutput,
   type CalendarSyncState,
@@ -66,6 +83,7 @@ export default class CalendarService {
   private readonly reloadedAt = new Map<string, number>();
 
   constructor(
+    private readonly history: HistoryService,
     private readonly integrations: IntegrationsService,
     private readonly corsair: () => CorsairGateway | null = getCorsair,
   ) { }
@@ -198,7 +216,215 @@ export default class CalendarService {
     await tx.delete(calendarEventsTable).where(eq(calendarEventsTable.userId, userId));
   }
 
+  // ── writing (T4.2, T4.5, T4.7) ──────────────────────────────────────────
+
+  /**
+   * Creates an event on the primary calendar. Guests get Google's invitation and a
+   * Meet link is added when asked: Corsair's create can't do either, so the event is
+   * created first and then updated with them (and removed again if that fails).
+   */
+  async createEvent(
+    userId: string,
+    input: EventFieldsInput,
+  ): Promise<{ event: EventSummary; invited: number }> {
+    const fields = parseFields(input);
+    const { account, gateway } = await this.requireCalendar(userId);
+    const created = await this.call(userId, () =>
+      gateway.calendar.createEvent(userId, toGoogle(fields)),
+    );
+    if (!created.id) throw new UpstreamError("Google Calendar");
+    let final = created;
+    const invited = fields.guests.length;
+    if (invited > 0 || fields.meet) {
+      try {
+        final = await this.call(userId, () =>
+          gateway.calendar.updateEvent(
+            userId,
+            created.id!,
+            {
+              ...created,
+              attendees: fields.guests.map((email) => ({ email })),
+              ...(fields.meet ? { conferenceData: meetRequest() } : {}),
+            },
+            { sendUpdates: invited > 0 ? "all" : "none", ...(fields.meet ? meetVersion : {}) },
+          ),
+        );
+      } catch (error) {
+        // Don't leave half an event behind (no guests told: none were invited yet).
+        await gateway.calendar
+          .deleteEvent(userId, created.id, { sendUpdates: "none" })
+          .catch(() => undefined);
+        throw error;
+      }
+    }
+    const parsed = parseEvent(final);
+    if (!parsed) throw new UpstreamError("Google Calendar");
+    return withUserTx(userId, async (tx) => {
+      const row = await this.save(tx, userId, account.id, parsed);
+      await this.history.log(tx, userId, {
+        action: "event_created",
+        source: "user",
+        summary: `Created ${quoted(row.title)}${invited ? ` and invited ${people(invited)}` : ""}`,
+        entityType: "calendar_event",
+        entityId: row.id,
+        metadata: { guests: invited, meet: fields.meet },
+        undoable: true,
+        undoPayload: { eventId: row.id },
+      });
+      return { event: summary(row), invited };
+    });
+  }
+
+  /**
+   * Changes an event you organise. Reads the whole event from Google first and changes
+   * only what the form covers, so reminders, colour, rooms and guests' answers survive
+   * the full update. Guests are emailed about the change. A recurring event's
+   * occurrence changes on its own.
+   */
+  async updateEvent(
+    userId: string,
+    id: string,
+    input: EventFieldsInput,
+  ): Promise<{ event: EventSummary; before: EventFields; notified: number }> {
+    const fields = parseFields(input);
+    const { account, gateway } = await this.requireCalendar(userId);
+    const row = await this.row(userId, id);
+    if (!row.isOrganizer) {
+      throw new ForbiddenError("not the organiser", "Only the organiser can change this event.");
+    }
+    const before = fieldsOf(row, fields.timeZone);
+    const current = await this.call(userId, () =>
+      gateway.calendar.getEvent(userId, row.externalId),
+    );
+    const hadMeet = Boolean(current.hangoutLink || current.conferenceData);
+    const next: CalendarApiEvent = {
+      ...current,
+      ...toGoogle(fields),
+      // An unchanged description keeps Google's formatting (we only hold plain text).
+      ...(fields.description === (row.description ?? "")
+        ? { description: current.description }
+        : {}),
+      attendees: mergeGuests(current, fields.guests),
+    };
+    if (next.description === undefined) delete next.description;
+    let conference = {};
+    if (fields.meet && !hadMeet) {
+      next.conferenceData = meetRequest();
+      conference = meetVersion;
+    } else if (!fields.meet && hadMeet) {
+      delete next.conferenceData;
+      delete next.hangoutLink;
+      conference = meetVersion;
+    }
+    const notified = new Set([...guestEmails(current), ...fields.guests]).size;
+    const sendUpdates: SendUpdates = notified > 0 ? "all" : "none";
+    const updated = await this.call(userId, () =>
+      gateway.calendar.updateEvent(userId, row.externalId, next, { sendUpdates, ...conference }),
+    );
+    const parsed = parseEvent(updated);
+    if (!parsed) throw new UpstreamError("Google Calendar");
+    return withUserTx(userId, async (tx) => {
+      const saved = await this.save(tx, userId, account.id, parsed);
+      await this.history.log(tx, userId, {
+        action: "event_updated",
+        source: "user",
+        summary: `Changed ${quoted(saved.title)}`,
+        entityType: "calendar_event",
+        entityId: saved.id,
+        metadata: { guests: fields.guests.length, notified },
+        undoable: true,
+        undoPayload: { eventId: saved.id },
+      });
+      return { event: summary(saved), before, notified };
+    });
+  }
+
+  /**
+   * Deletes an event. If you organise it, guests are told it's cancelled; if you're a
+   * guest, it just leaves your calendar. Already gone from Google counts as done.
+   */
+  async deleteEvent(
+    userId: string,
+    id: string,
+    timeZone = "UTC",
+  ): Promise<{ deleted: EventFields; notified: number }> {
+    const { gateway } = await this.requireCalendar(userId);
+    const row = await this.row(userId, id);
+    const deleted = fieldsOf(row, timeZone);
+    const notified = row.isOrganizer ? deleted.guests.length : 0;
+    await this.call(userId, () =>
+      gateway.calendar
+        .deleteEvent(userId, row.externalId, { sendUpdates: notified > 0 ? "all" : "none" })
+        .catch((error: unknown) => {
+          // Already deleted in Google (404 / 410): nothing left to do there.
+          const status = httpStatus(error);
+          if (status !== 404 && status !== 410) throw error;
+        }),
+    );
+    await withUserTx(userId, async (tx) => {
+      await tx
+        .delete(calendarEventsTable)
+        .where(and(eq(calendarEventsTable.userId, userId), eq(calendarEventsTable.id, id)));
+      await this.history.log(tx, userId, {
+        action: "event_deleted",
+        source: "user",
+        summary: `Deleted ${quoted(row.title)}`,
+        entityType: "calendar_event",
+        entityId: id,
+        metadata: { guests: deleted.guests.length, notified },
+        undoable: true,
+        undoPayload: { recreate: true },
+      });
+    });
+    return { deleted, notified };
+  }
+
   // ── internals ─────────────────────────────────────────────────────────────
+
+  private async requireCalendar(
+    userId: string,
+  ): Promise<{ account: Account; gateway: CorsairGateway }> {
+    const gateway = this.corsair();
+    const account = await withUserTx(userId, (tx) => this.account(tx, userId));
+    if (
+      !gateway ||
+      !account ||
+      (account.status !== "connected" && account.status !== "needs_reconnect")
+    ) {
+      throw new IntegrationNotConnectedError("Google Calendar");
+    }
+    return { account, gateway };
+  }
+
+  private async row(userId: string, id: string): Promise<EventRow> {
+    const [row] = await withUserTx(userId, (tx) =>
+      tx
+        .select()
+        .from(calendarEventsTable)
+        .where(and(eq(calendarEventsTable.userId, userId), eq(calendarEventsTable.id, id))),
+    );
+    if (!row) throw new EventNotFoundError();
+    return row;
+  }
+
+  /** Inserts or updates one event (by Google id) and returns our row. */
+  private async save(
+    tx: Tx,
+    userId: string,
+    accountId: string,
+    event: ParsedEvent,
+  ): Promise<EventRow> {
+    const [row] = await tx
+      .insert(calendarEventsTable)
+      .values({ ...event, userId, connectedAccountId: accountId })
+      .onConflictDoUpdate({
+        target: [calendarEventsTable.userId, calendarEventsTable.externalId],
+        set: { ...event, connectedAccountId: accountId },
+      })
+      .returning();
+    if (!row) throw new Error("event upsert returned no row");
+    return row;
+  }
 
   private async account(tx: Tx, userId: string): Promise<Account | undefined> {
     const [account] = await tx
@@ -266,16 +492,7 @@ export default class CalendarService {
       const changed = [...parsed.values()].filter(
         (e) => !etags.has(e.externalId) || e.etag === null || etags.get(e.externalId) !== e.etag,
       );
-      for (const event of changed) {
-        const values = { ...event, userId, connectedAccountId: account.id };
-        await tx
-          .insert(calendarEventsTable)
-          .values(values)
-          .onConflictDoUpdate({
-            target: [calendarEventsTable.userId, calendarEventsTable.externalId],
-            set: { ...event, connectedAccountId: account.id },
-          });
-      }
+      for (const event of changed) await this.save(tx, userId, account.id, event);
       let removed = 0;
       if (complete) {
         const gone = await tx
@@ -320,6 +537,103 @@ export default class CalendarService {
     }
     this.reloadedAt.set(key, at);
   }
+}
+
+/** Google's `conferenceDataVersion` that applies conferenceData (add or remove Meet). */
+const meetVersion = { conferenceDataVersion: 1 } as const;
+
+function meetRequest(): NonNullable<CalendarApiEvent["conferenceData"]> {
+  return {
+    createRequest: { requestId: randomUUID(), conferenceSolutionKey: { type: "hangoutsMeet" } },
+  };
+}
+
+function parseFields(input: EventFieldsInput): EventFields {
+  const parsed = eventFieldsSchema.safeParse(input);
+  if (!parsed.success) {
+    throw new ValidationError(
+      "bad event fields",
+      parsed.error.issues[0]?.message ?? "Check the event's details.",
+    );
+  }
+  // One invitation per address, whatever the case.
+  const seen = new Set<string>();
+  const guests = parsed.data.guests.filter((g) => {
+    const key = g.toLowerCase();
+    if (seen.has(key)) return false;
+    seen.add(key);
+    return true;
+  });
+  return { ...parsed.data, guests };
+}
+
+/** The fields OneDesk sets on Google's event. */
+function toGoogle(f: EventFields): CalendarApiEvent {
+  const timed = (iso: string) => ({ dateTime: new Date(iso).toISOString(), timeZone: f.timeZone });
+  const end = f.allDay ? addDay(f.endDate!) : undefined;
+  return {
+    summary: f.title,
+    location: f.location,
+    description: f.description,
+    start: f.allDay ? { date: f.startDate! } : timed(f.startAt!),
+    end: f.allDay ? { date: end! } : timed(f.endAt!),
+  };
+}
+
+function addDay(key: string): string {
+  return new Date(Date.parse(`${key}T00:00:00Z`) + DAY_MS).toISOString().slice(0, 10);
+}
+
+function guestEmails(event: CalendarApiEvent): string[] {
+  return (event.attendees ?? [])
+    .filter((a) => a.email && !a.self && !a.resource && !a.organizer)
+    .map((a) => a.email!);
+}
+
+/**
+ * The guest list after an edit: people kept keep their answers; rooms, the organiser
+ * and you stay; people removed go; new people are added.
+ */
+function mergeGuests(current: CalendarApiEvent, guests: string[]) {
+  const wanted = new Set(guests.map((g) => g.toLowerCase()));
+  const kept = (current.attendees ?? []).filter(
+    (a) => a.self || a.resource || a.organizer || (a.email && wanted.has(a.email.toLowerCase())),
+  );
+  const have = new Set(kept.map((a) => a.email?.toLowerCase()));
+  return [...kept, ...guests.filter((g) => !have.has(g.toLowerCase())).map((email) => ({ email }))];
+}
+
+/** The form's fields for an event as we hold it (for Undo and the editor). */
+function fieldsOf(row: EventRow, timeZone: string): EventFields {
+  const guests = row.attendees.filter((a) => !a.self && !a.organizer).map((a) => a.email);
+  const base = {
+    title: row.title,
+    timeZone: row.timezone ?? timeZone,
+    location: row.location,
+    description: row.description ?? "",
+    guests,
+    meet: row.meetUrl !== null,
+  };
+  if (row.allDay) {
+    const startDate = row.startAt.toISOString().slice(0, 10);
+    const last = new Date(Math.max(row.startAt.getTime(), row.endAt.getTime() - DAY_MS));
+    return { ...base, allDay: true, startDate, endDate: last.toISOString().slice(0, 10) };
+  }
+  return {
+    ...base,
+    allDay: false,
+    startAt: row.startAt.toISOString(),
+    endAt: row.endAt.toISOString(),
+  };
+}
+
+function quoted(title: string): string {
+  const t = title.trim() || "(No title)";
+  return `“${t.length > 200 ? `${t.slice(0, 199)}…` : t}”`;
+}
+
+function people(n: number): string {
+  return n === 1 ? "1 person" : `${n} people`;
 }
 
 function parseRange(input: RangeInput): { from: Date; to: Date } {

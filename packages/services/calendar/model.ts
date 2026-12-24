@@ -90,3 +90,122 @@ export const preferencesSchema = z.object({
 export type CalendarPreferences = z.infer<typeof preferencesSchema>;
 
 export const setViewInputSchema = z.object({ view: calendarViewSchema });
+
+// ── writing (T4.2, T4.5, T4.7) ─────────────────────────────────────────────
+
+const DATE_KEY = /^\d{4}-\d{2}-\d{2}$/;
+/** Longest event OneDesk creates or edits. */
+export const MAX_EVENT_DAYS = 366;
+export const MAX_GUESTS = 100;
+
+function isZone(zone: string): boolean {
+  try {
+    new Intl.DateTimeFormat("en", { timeZone: zone });
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+function isDate(key: string): boolean {
+  if (!DATE_KEY.test(key)) return false;
+  const d = new Date(`${key}T00:00:00Z`);
+  return !Number.isNaN(d.getTime()) && d.toISOString().slice(0, 10) === key;
+}
+
+/**
+ * What the person fills in. Timed events use instants (startAt/endAt); all-day events
+ * use dates (startDate/endDate, the end date included). `timeZone` is the person's.
+ */
+export const eventFieldsSchema = z
+  .object({
+    title: z.string().trim().max(1024).default(""),
+    allDay: z.boolean().default(false),
+    startAt: z.iso.datetime({ offset: true }).optional(),
+    endAt: z.iso.datetime({ offset: true }).optional(),
+    startDate: z.string().optional(),
+    endDate: z.string().optional(),
+    timeZone: z.string().max(64).refine(isZone, { message: "Unknown time zone." }),
+    location: z.string().trim().max(1024).default(""),
+    description: z.string().max(8192).default(""),
+    guests: z
+      .array(z.email().max(254))
+      .max(MAX_GUESTS, { message: `Invite at most ${MAX_GUESTS} people.` })
+      .default([]),
+    /** Add (or keep) a Google Meet video call. */
+    meet: z.boolean().default(false),
+  })
+  .superRefine((f, ctx) => {
+    if (f.allDay) {
+      if (!f.startDate || !f.endDate || !isDate(f.startDate) || !isDate(f.endDate)) {
+        ctx.addIssue({ code: "custom", message: "Choose the days.", path: ["startDate"] });
+        return;
+      }
+      const days = (Date.parse(f.endDate) - Date.parse(f.startDate)) / 86_400_000;
+      if (days < 0) {
+        ctx.addIssue({
+          code: "custom",
+          message: "The event must end after it starts.",
+          path: ["endDate"],
+        });
+      } else if (days >= MAX_EVENT_DAYS) {
+        ctx.addIssue({ code: "custom", message: "That's longer than a year.", path: ["endDate"] });
+      }
+      return;
+    }
+    if (!f.startAt || !f.endAt) {
+      ctx.addIssue({ code: "custom", message: "Choose a start and end time.", path: ["startAt"] });
+      return;
+    }
+    const ms = Date.parse(f.endAt) - Date.parse(f.startAt);
+    if (ms <= 0) {
+      ctx.addIssue({
+        code: "custom",
+        message: "The event must end after it starts.",
+        path: ["endAt"],
+      });
+    } else if (ms > MAX_EVENT_DAYS * 86_400_000) {
+      ctx.addIssue({ code: "custom", message: "That's longer than a year.", path: ["endAt"] });
+    }
+  });
+export type EventFields = z.output<typeof eventFieldsSchema>;
+export type EventFieldsInput = z.input<typeof eventFieldsSchema>;
+
+export const createEventInputSchema = eventFieldsSchema;
+export const updateEventInputSchema = z.object({ id: z.uuid(), fields: eventFieldsSchema });
+/** `timeZone`: the person's, used for Undo when the event has none of its own. */
+export const deleteEventInputSchema = z.object({
+  id: z.uuid(),
+  timeZone: z.string().max(64).refine(isZone).optional(),
+});
+
+/** The fields as they were, so Undo can put them back. */
+const eventFieldsOutputSchema = z.object({
+  title: z.string(),
+  allDay: z.boolean(),
+  startAt: z.string().optional(),
+  endAt: z.string().optional(),
+  startDate: z.string().optional(),
+  endDate: z.string().optional(),
+  timeZone: z.string(),
+  location: z.string(),
+  description: z.string(),
+  guests: z.array(z.string()),
+  meet: z.boolean(),
+});
+
+export const createEventOutputSchema = z.object({
+  event: eventSummarySchema,
+  /** People Google emailed an invitation. */
+  invited: z.number().int().nonnegative(),
+});
+export const updateEventOutputSchema = z.object({
+  event: eventSummarySchema,
+  before: eventFieldsOutputSchema,
+  /** People Google emailed about the change. */
+  notified: z.number().int().nonnegative(),
+});
+export const deleteEventOutputSchema = z.object({
+  deleted: eventFieldsOutputSchema,
+  notified: z.number().int().nonnegative(),
+});

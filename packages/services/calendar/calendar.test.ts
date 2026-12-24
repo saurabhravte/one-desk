@@ -5,7 +5,11 @@
  * and that nothing crosses from one person to another.
  */
 import { and, eq, systemDb } from "@repo/database";
-import { calendarEventsTable, connectedAccountsTable } from "@repo/database/schema";
+import {
+  calendarEventsTable,
+  connectedAccountsTable,
+  historyLogTable,
+} from "@repo/database/schema";
 import { testDatabaseUrls, truncateAppTables } from "@repo/database/testing";
 import { beforeEach, describe, expect, it } from "vitest";
 import type { CorsairGateway } from "../clients/corsair";
@@ -30,6 +34,7 @@ let calendar: ReturnType<typeof createFakeCalendar>;
 let queue: RecordingQueue;
 let service: CalendarService;
 let integrations: IntegrationsService;
+let history: HistoryService;
 let status: "connected" | "missing_credentials";
 
 function gateway(): CorsairGateway {
@@ -80,8 +85,9 @@ beforeEach(async () => {
   queue = new RecordingQueue();
   setJobQueue(queue);
   status = "connected";
-  integrations = new IntegrationsService(new HistoryService(), gateway);
-  service = new CalendarService(integrations, gateway);
+  history = new HistoryService();
+  integrations = new IntegrationsService(history, gateway);
+  service = new CalendarService(history, integrations, gateway);
 });
 
 describe("first import (T2.6)", () => {
@@ -233,7 +239,7 @@ describe("reloading a range", () => {
     const userId = await seedUser();
     await connectCalendar(userId);
     calendar = createFakeCalendar({ pageSize: 2 });
-    service = new CalendarService(integrations, gateway);
+    service = new CalendarService(history, integrations, gateway);
     for (let i = 0; i < 5; i++) {
       calendar.add(timedEvent(`e${i}`, at(`2026-12-2${i + 1}T09:00:00Z`), 30));
     }
@@ -242,7 +248,7 @@ describe("reloading a range", () => {
 
     // 25 events at one a page is more than the 10 pages read: nothing is pruned.
     calendar = createFakeCalendar({ pageSize: 1 });
-    service = new CalendarService(integrations, gateway);
+    service = new CalendarService(history, integrations, gateway);
     for (let i = 0; i < 25; i++) {
       calendar.add(timedEvent(`n${i}`, at("2026-12-26T09:00:00Z"), 30 + i));
     }
@@ -318,7 +324,7 @@ describe("one person never sees another's calendar", () => {
     await connectCalendar(me);
     await connectCalendar(other);
     calendar = createFakeCalendar({ owner: other });
-    service = new CalendarService(integrations, gateway);
+    service = new CalendarService(history, integrations, gateway);
     calendar.add(timedEvent("secret", at("2026-12-24T09:00:00Z"), 30, { summary: "Secret" }));
     await service.importCalendar(other, NOW);
     const [theirs] = (await service.range(other, WEEK)).events;
@@ -411,5 +417,337 @@ describe("connecting and disconnecting", () => {
     expect(await saved(userId)).toEqual(["e"]);
     await integrations.disconnect(userId, "google_calendar");
     expect(await saved(userId)).toEqual([]);
+  });
+});
+
+describe("creating events (T4.2, T4.5)", () => {
+  const timed = (extra: Record<string, unknown> = {}) => ({
+    title: "Design review",
+    startAt: "2026-12-28T10:00:00+05:30",
+    endAt: "2026-12-28T11:00:00+05:30",
+    timeZone: "Asia/Kolkata",
+    ...extra,
+  });
+
+  it("creates a plain event without emailing anyone, and records it", async () => {
+    const userId = await seedUser();
+    await connectCalendar(userId);
+    const out = await service.createEvent(userId, timed({ location: "Room 4" }));
+    expect(out.invited).toBe(0);
+    expect(out.event).toMatchObject({
+      title: "Design review",
+      location: "Room 4",
+      startAt: at("2026-12-28T04:30:00Z"),
+      endAt: at("2026-12-28T05:30:00Z"),
+      meetUrl: null,
+      isOrganizer: true,
+    });
+    expect(calendar.gateway.updateEvent).not.toHaveBeenCalled();
+    expect(calendar.notified).toEqual([]);
+    const [google] = calendar.all();
+    expect(google?.start).toEqual({
+      dateTime: "2026-12-28T04:30:00.000Z",
+      timeZone: "Asia/Kolkata",
+    });
+
+    const rows = await systemDb.select().from(historyLogTable);
+    expect(rows.map((r) => [r.action, r.summary, r.undoable])).toEqual([
+      ["event_created", "Created “Design review”", true],
+    ]);
+  });
+
+  it("invites guests and adds a Meet link in a second step, as Corsair's create can't", async () => {
+    const userId = await seedUser();
+    await connectCalendar(userId);
+    const out = await service.createEvent(
+      userId,
+      timed({ guests: ["sam@example.com", "SAM@example.com", "asha@example.com"], meet: true }),
+    );
+    expect(out.invited).toBe(2);
+    expect(out.event.meetUrl).toMatch(/^https:\/\/meet\.google\.com\//);
+    expect(out.event.attendeeCount).toBe(2);
+    const [, , update] = calendar.gateway.updateEvent.mock.calls[0]!;
+    expect(update.conferenceData?.createRequest?.conferenceSolutionKey).toEqual({
+      type: "hangoutsMeet",
+    });
+    expect(calendar.gateway.updateEvent.mock.calls[0]![3]).toEqual({
+      sendUpdates: "all",
+      conferenceDataVersion: 1,
+    });
+    expect(calendar.notified).toEqual([
+      { eventId: "new1", kind: "update", to: ["sam@example.com", "asha@example.com"] },
+    ]);
+    const [row] = await systemDb.select().from(historyLogTable);
+    expect(row?.summary).toBe("Created “Design review” and invited 2 people");
+  });
+
+  it("makes all-day events from dates, the last day included", async () => {
+    const userId = await seedUser();
+    await connectCalendar(userId);
+    const out = await service.createEvent(userId, {
+      title: "Offsite",
+      allDay: true,
+      startDate: "2026-12-30",
+      endDate: "2026-12-31",
+      timeZone: "Asia/Kolkata",
+    });
+    expect(calendar.all()[0]).toMatchObject({
+      start: { date: "2026-12-30" },
+      end: { date: "2027-01-01" },
+    });
+    expect(out.event).toMatchObject({ allDay: true, startAt: at("2026-12-30T00:00:00Z") });
+  });
+
+  it("removes the half-made event when guests or Meet can't be added", async () => {
+    const userId = await seedUser();
+    await connectCalendar(userId);
+    calendar.gateway.updateEvent.mockRejectedValueOnce(new Error("boom"));
+    await expect(
+      service.createEvent(userId, timed({ guests: ["sam@example.com"] })),
+    ).rejects.toMatchObject({ code: "BAD_GATEWAY" });
+    expect(calendar.all()).toEqual([]);
+    expect(calendar.gateway.deleteEvent).toHaveBeenCalledWith(userId, "new1", {
+      sendUpdates: "none",
+    });
+    expect(await saved(userId)).toEqual([]);
+    expect(await systemDb.select().from(historyLogTable)).toEqual([]);
+  });
+
+  it("refuses what doesn't make sense, in plain words, before calling Google", async () => {
+    const userId = await seedUser();
+    await connectCalendar(userId);
+    const bad = [
+      [timed({ endAt: "2026-12-28T09:00:00+05:30" }), "The event must end after it starts."],
+      [timed({ timeZone: "Mars/Olympus" }), "Unknown time zone."],
+      [timed({ guests: ["not an email"] }), undefined],
+      [
+        { ...timed(), allDay: true, startDate: "2026-12-30", endDate: "2026-12-29" },
+        "The event must end after it starts.",
+      ],
+      [timed({ endAt: "2028-01-01T00:00:00Z" }), "That's longer than a year."],
+    ] as const;
+    for (const [input, message] of bad) {
+      await expect(service.createEvent(userId, input)).rejects.toMatchObject({
+        code: "BAD_REQUEST",
+        ...(message ? { userMessage: message } : {}),
+      });
+    }
+    expect(calendar.gateway.createEvent).not.toHaveBeenCalled();
+  });
+
+  it("says to connect Google Calendar first", async () => {
+    const userId = await seedUser();
+    await expect(service.createEvent(userId, timed())).rejects.toMatchObject({
+      code: "PRECONDITION_FAILED",
+      userMessage: "Connect Google Calendar first.",
+    });
+  });
+});
+
+describe("changing events (T4.2)", () => {
+  async function seedEvent(extra: Partial<Parameters<typeof timedEvent>[3]> = {}) {
+    const userId = await seedUser();
+    await connectCalendar(userId);
+    calendar.add(
+      timedEvent("e1", at("2026-12-28T04:30:00Z"), 60, {
+        summary: "Planning",
+        description: "<b>Agenda</b>",
+        reminders: { useDefault: false, overrides: [{ method: "popup", minutes: 5 }] },
+        colorId: "5",
+        attendees: [
+          { email: "me@gmail.test", self: true, organizer: true, responseStatus: "accepted" },
+          { email: "sam@example.com", responseStatus: "accepted" },
+          { email: "room@resource.calendar.google.com", resource: true },
+        ],
+        ...extra,
+      }),
+    );
+    await service.importCalendar(userId, NOW);
+    const [event] = (
+      await service.range(userId, {
+        from: at("2026-12-28T00:00:00Z"),
+        to: at("2027-01-04T00:00:00Z"),
+      })
+    ).events;
+    return { userId, id: event!.id };
+  }
+
+  it("changes only what the form covers, keeps answers, rooms and reminders, and tells guests", async () => {
+    const { userId, id } = await seedEvent();
+    const out = await service.updateEvent(userId, id, {
+      title: "Planning (moved)",
+      startAt: "2026-12-28T11:00:00+05:30",
+      endAt: "2026-12-28T12:00:00+05:30",
+      timeZone: "Asia/Kolkata",
+      description: "Agenda",
+      guests: ["sam@example.com", "asha@example.com"],
+    });
+    expect(out.event).toMatchObject({
+      title: "Planning (moved)",
+      startAt: at("2026-12-28T05:30:00Z"),
+    });
+    expect(out.before).toMatchObject({
+      title: "Planning",
+      startAt: at("2026-12-28T04:30:00Z"),
+      // Rooms aren't guests in OneDesk; they stay on the event in Google.
+      guests: ["sam@example.com"],
+      description: "Agenda",
+      meet: false,
+    });
+    const google = calendar.get("e1")!;
+    // Same plain text as before: Google's formatting is kept.
+    expect(google.description).toBe("<b>Agenda</b>");
+    expect(google.colorId).toBe("5");
+    expect(google.reminders).toEqual({
+      useDefault: false,
+      overrides: [{ method: "popup", minutes: 5 }],
+    });
+    expect(google.attendees?.map((a) => [a.email, a.responseStatus])).toEqual([
+      ["me@gmail.test", "accepted"],
+      ["sam@example.com", "accepted"],
+      ["room@resource.calendar.google.com", undefined],
+      ["asha@example.com", undefined],
+    ]);
+    expect(out.notified).toBe(2);
+    expect(calendar.notified[0]).toMatchObject({ kind: "update" });
+    const rows = await systemDb.select().from(historyLogTable);
+    expect(rows.map((r) => r.summary)).toEqual(["Changed “Planning (moved)”"]);
+  });
+
+  it("adds and removes the Meet link, and leaves it alone otherwise", async () => {
+    const { userId, id } = await seedEvent({ attendees: [] });
+    const base = {
+      title: "Planning",
+      startAt: at("2026-12-28T04:30:00Z"),
+      endAt: at("2026-12-28T05:30:00Z"),
+      timeZone: "UTC",
+    };
+    expect((await service.updateEvent(userId, id, { ...base, meet: true })).event.meetUrl).toMatch(
+      /^https:\/\/meet/,
+    );
+    const kept = await service.updateEvent(userId, id, { ...base, title: "Renamed", meet: true });
+    expect(kept.event.meetUrl).toMatch(/^https:\/\/meet/);
+    expect(calendar.gateway.updateEvent.mock.calls[1]![3]).toEqual({ sendUpdates: "none" });
+    expect((await service.updateEvent(userId, id, { ...base, meet: false })).event.meetUrl).toBe(
+      null,
+    );
+    expect(calendar.notified).toEqual([]);
+  });
+
+  it("lets only the organiser change an event", async () => {
+    const { userId, id } = await seedEvent({ organizer: { email: "asha@example.com" } });
+    await expect(
+      service.updateEvent(userId, id, {
+        title: "Mine now",
+        startAt: at("2026-12-28T04:30:00Z"),
+        endAt: at("2026-12-28T05:30:00Z"),
+        timeZone: "UTC",
+      }),
+    ).rejects.toMatchObject({
+      code: "FORBIDDEN",
+      userMessage: "Only the organiser can change this event.",
+    });
+    expect(calendar.gateway.updateEvent).not.toHaveBeenCalled();
+  });
+});
+
+describe("deleting events (T4.2, T4.7)", () => {
+  it("tells guests when you organise it, and returns what Undo needs", async () => {
+    const userId = await seedUser();
+    await connectCalendar(userId);
+    const { event } = await service.createEvent(userId, {
+      title: "Lunch",
+      startAt: "2026-12-29T07:00:00Z",
+      endAt: "2026-12-29T08:00:00Z",
+      timeZone: "UTC",
+      guests: ["sam@example.com"],
+      meet: true,
+    });
+    const out = await service.deleteEvent(userId, event.id, "Asia/Kolkata");
+    expect(out).toEqual({
+      notified: 1,
+      deleted: {
+        title: "Lunch",
+        allDay: false,
+        startAt: at("2026-12-29T07:00:00Z"),
+        endAt: at("2026-12-29T08:00:00Z"),
+        timeZone: "UTC",
+        location: "",
+        description: "",
+        guests: ["sam@example.com"],
+        meet: true,
+      },
+    });
+    expect(calendar.notified.at(-1)).toEqual({
+      eventId: "new1",
+      kind: "cancel",
+      to: ["sam@example.com"],
+    });
+    expect(await saved(userId)).toEqual([]);
+
+    // Undo = create it again from what came back.
+    const again = await service.createEvent(userId, out.deleted);
+    expect(again).toMatchObject({ invited: 1, event: { title: "Lunch" } });
+    const actions = (await systemDb.select().from(historyLogTable)).map((r) => r.action);
+    expect(actions.sort()).toEqual(["event_created", "event_created", "event_deleted"]);
+  });
+
+  it("removes a guest's copy without emailing anyone, and copes with one already gone", async () => {
+    const userId = await seedUser();
+    await connectCalendar(userId);
+    calendar.add(
+      timedEvent("theirs", at("2026-12-29T07:00:00Z"), 30, {
+        organizer: { email: "asha@example.com" },
+        attendees: [
+          { email: "asha@example.com", organizer: true },
+          { email: "me@gmail.test", self: true },
+        ],
+      }),
+      timedEvent("gone", at("2026-12-29T09:00:00Z"), 30),
+    );
+    await service.importCalendar(userId, NOW);
+    const events = (
+      await service.range(userId, {
+        from: at("2026-12-28T00:00:00Z"),
+        to: at("2027-01-04T00:00:00Z"),
+      })
+    ).events;
+    const theirs = events.find((e) => !e.isOrganizer)!;
+    expect((await service.deleteEvent(userId, theirs.id)).notified).toBe(0);
+    expect(calendar.gateway.deleteEvent).toHaveBeenLastCalledWith(userId, "theirs", {
+      sendUpdates: "none",
+    });
+
+    calendar.remove("gone");
+    const gone = events.find((e) => e.title === "Event gone")!;
+    await expect(service.deleteEvent(userId, gone.id)).resolves.toMatchObject({ notified: 0 });
+    expect(await saved(userId)).toEqual([]);
+  });
+
+  it("never touches another person's event", async () => {
+    const me = await seedUser("user_me");
+    const other = await seedUser("user_other");
+    await connectCalendar(me);
+    await connectCalendar(other);
+    const { event } = await service.createEvent(other, {
+      title: "Theirs",
+      startAt: "2026-12-29T07:00:00Z",
+      endAt: "2026-12-29T08:00:00Z",
+      timeZone: "UTC",
+    });
+    for (const attempt of [
+      () => service.deleteEvent(me, event.id),
+      () =>
+        service.updateEvent(me, event.id, {
+          title: "Mine",
+          startAt: "2026-12-29T07:00:00Z",
+          endAt: "2026-12-29T08:00:00Z",
+          timeZone: "UTC",
+        }),
+    ]) {
+      await expect(attempt()).rejects.toMatchObject({ code: "NOT_FOUND" });
+    }
+    expect(calendar.gateway.deleteEvent).not.toHaveBeenCalled();
+    expect(calendar.get("new1")?.summary).toBe("Theirs");
   });
 });
