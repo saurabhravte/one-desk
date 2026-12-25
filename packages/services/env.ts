@@ -72,6 +72,8 @@ const envSchema = z
     // key (D21); without it, AI needs people's own keys. Model: the cheap tier only (D92).
     OPENAI_API_KEY: z.string().startsWith("sk-").min(20).optional(),
     AI_MODEL_DEFAULT: z.string().min(1).max(100).default("gpt-6-luna"),
+    // Questions the assistant may ask before it has to act (D18: default 2, at most 3).
+    AI_MAX_FOLLOWUPS: z.coerce.number().int().min(0).max(3).default(2),
   })
   .superRefine((e, ctx) => {
     const set = [e.CORSAIR_KEK, e.CORSAIR_API_KEY, e.CORSAIR_SIGNING_SECRET].filter(Boolean).length;

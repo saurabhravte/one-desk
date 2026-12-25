@@ -457,14 +457,7 @@ export default class ComposeService {
       return this.finish(userId, actionId, "failed", code);
     }
 
-    // Show it in Sent right away; the next sync would also bring it in.
-    try {
-      const message = await gateway.gmail.getMessage(userId, sent.id, "full");
-      const parsed = parseMessage(message, true);
-      if (parsed) await this.gmail.saveMessages(userId, account.id, [parsed]);
-    } catch {
-      logger.warn("Sent message not saved yet; the next sync will bring it in");
-    }
+    await this.showInSent(userId, account.id, gateway, sent.id);
 
     await withUserTx(userId, async (tx) => {
       await tx
@@ -493,6 +486,60 @@ export default class ComposeService {
       });
     });
     return "done";
+  }
+
+  /**
+   * After the assistant's send was approved and Corsair ran it (D94): shows it in Sent
+   * and records it, as the assistant's, against its conversation.
+   */
+  async recordApprovedSend(
+    userId: string,
+    sent: { id: string; threadId: string },
+    meta: { mode: ComposeMode; subject: string; recipients: string[]; agentSessionId: string },
+  ): Promise<void> {
+    const gateway = this.corsair();
+    const account = await withUserTx(userId, (tx) =>
+      tx
+        .select({ id: connectedAccountsTable.id })
+        .from(connectedAccountsTable)
+        .where(
+          and(
+            eq(connectedAccountsTable.userId, userId),
+            eq(connectedAccountsTable.provider, "gmail"),
+          ),
+        )
+        .then((rows) => rows[0]),
+    );
+    if (gateway && account) await this.showInSent(userId, account.id, gateway, sent.id);
+    await withUserTx(userId, async (tx) => {
+      const { action, verb } = HISTORY[meta.mode];
+      await this.history.log(tx, userId, {
+        action,
+        source: "ai",
+        summary: `${verb} “${meta.subject || "(no subject)"}” to ${people(meta.recipients)} (approved in the assistant)`,
+        entityType: "email_thread",
+        entityId: sent.threadId,
+        metadata: { recipients: meta.recipients.length },
+        undoable: false,
+        agentSessionId: meta.agentSessionId,
+      });
+    });
+  }
+
+  /** Shows a just-sent message in Sent right away; the next sync would also bring it in. */
+  private async showInSent(
+    userId: string,
+    accountId: string,
+    gateway: CorsairGateway,
+    messageId: string,
+  ): Promise<void> {
+    try {
+      const message = await gateway.gmail.getMessage(userId, messageId, "full");
+      const parsed = parseMessage(message, true);
+      if (parsed) await this.gmail.saveMessages(userId, accountId, [parsed]);
+    } catch {
+      logger.warn("Sent message not saved yet; the next sync will bring it in");
+    }
   }
 
   // ── attachments ─────────────────────────────────────────────────────────────

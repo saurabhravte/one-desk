@@ -232,6 +232,44 @@ export default class CalendarService {
     const created = await this.call(userId, () =>
       gateway.calendar.createEvent(userId, toGoogle(fields)),
     );
+    return this.finishCreate(userId, account, gateway, created, fields, { source: "user" });
+  }
+
+  /**
+   * The Google event the assistant asks Corsair to create for these fields (held for
+   * approval, D94). Guests and Meet are added after approval, as for any new event.
+   */
+  googleEventFor(input: EventFieldsInput): { fields: EventFields; event: CalendarApiEvent } {
+    const fields = parseFields(input);
+    return { fields, event: toGoogle(fields) };
+  }
+
+  /**
+   * After the assistant's event was approved and Corsair created it: invites the guests,
+   * adds Meet, saves it and records it as the assistant's.
+   */
+  async createApprovedEvent(
+    userId: string,
+    created: CalendarApiEvent,
+    input: EventFieldsInput,
+    agentSessionId: string,
+  ): Promise<{ event: EventSummary; invited: number }> {
+    const fields = parseFields(input);
+    const { account, gateway } = await this.requireCalendar(userId);
+    return this.finishCreate(userId, account, gateway, created, fields, {
+      source: "ai",
+      agentSessionId,
+    });
+  }
+
+  private async finishCreate(
+    userId: string,
+    account: Account,
+    gateway: CorsairGateway,
+    created: CalendarApiEvent,
+    fields: EventFields,
+    by: { source: "user" } | { source: "ai"; agentSessionId: string },
+  ): Promise<{ event: EventSummary; invited: number }> {
     if (!created.id) throw new UpstreamError("Google Calendar");
     let final = created;
     const invited = fields.guests.length;
@@ -263,13 +301,14 @@ export default class CalendarService {
       const row = await this.save(tx, userId, account.id, parsed);
       await this.history.log(tx, userId, {
         action: "event_created",
-        source: "user",
-        summary: `Created ${quoted(row.title)}${invited ? ` and invited ${people(invited)}` : ""}`,
+        source: by.source,
+        summary: `Created ${quoted(row.title)}${invited ? ` and invited ${people(invited)}` : ""}${by.source === "ai" ? " (approved in the assistant)" : ""}`,
         entityType: "calendar_event",
         entityId: row.id,
         metadata: { guests: invited, meet: fields.meet },
         undoable: true,
         undoPayload: { eventId: row.id },
+        ...(by.source === "ai" ? { agentSessionId: by.agentSessionId } : {}),
       });
       return { event: summary(row), invited };
     });
