@@ -1,5 +1,6 @@
 import { boolean, index, jsonb, pgEnum, pgTable, text, timestamp, uuid } from "drizzle-orm/pg-core";
 import { idColumn, timestamps } from "../columns";
+import { agentSessionsTable } from "./ai";
 import { usersTable } from "./user";
 
 export const historyActionEnum = pgEnum("history_action", [
@@ -39,8 +40,8 @@ export const historySourceEnum = pgEnum("history_source", ["user", "ai", "system
 
 /**
  * Everything done through the app. Written in the same transaction as the action
- * (`HistoryService.log(tx, …)`). `agent_session_id` gets its FK (SET NULL) when
- * `agent_sessions` arrives in Phase 5.
+ * (`HistoryService.log(tx, …)`). `agent_session_id` links what the assistant did to
+ * its conversation (SET NULL when the conversation is deleted).
  */
 export const historyLogTable = pgTable(
   "history_log",
@@ -59,7 +60,9 @@ export const historyLogTable = pgTable(
     undoable: boolean("undoable").notNull().default(false),
     undoPayload: jsonb("undo_payload").$type<Record<string, unknown>>(),
     undoneAt: timestamp("undone_at", { withTimezone: true }),
-    agentSessionId: uuid("agent_session_id"),
+    agentSessionId: uuid("agent_session_id").references(() => agentSessionsTable.id, {
+      onDelete: "set null",
+    }),
     ...timestamps(),
   },
   (t) => [

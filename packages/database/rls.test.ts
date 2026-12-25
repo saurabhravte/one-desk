@@ -29,6 +29,7 @@ let system: Client;
 let user: Client;
 let userA: string;
 let userB: string;
+const sessions: Record<string, string> = {};
 
 beforeAll(async () => {
   system = await connect(urls.system);
@@ -92,6 +93,15 @@ beforeEach(async () => {
       "INSERT INTO ai_usage (user_id, day, metric, count) VALUES ($1, '2026-12-25', 'chat', 3)",
       [id],
     );
+    const session = await system.query<{ id: string }>(
+      "INSERT INTO agent_sessions (user_id, title) VALUES ($1, 'Plan the week') RETURNING id",
+      [id],
+    );
+    sessions[id] = session.rows[0]!.id;
+    await system.query(
+      "INSERT INTO agent_messages (session_id, user_id, role, content) VALUES ($1, $2, 'user', 'hi')",
+      [session.rows[0]!.id, id],
+    );
   }
 });
 
@@ -116,6 +126,8 @@ describe("row-level security", () => {
                 AND col.column_name = 'user_id'))
       ORDER BY 1`);
     expect(rows.map((r) => r.table)).toEqual([
+      "agent_messages",
+      "agent_sessions",
       "ai_keys",
       "ai_usage",
       "calendar_events",
@@ -147,6 +159,8 @@ describe("row-level security", () => {
         "calendar_events",
         "ai_keys",
         "ai_usage",
+        "agent_sessions",
+        "agent_messages",
       ]) {
         const { rows } = await user.query(`SELECT DISTINCT user_id FROM ${table}`);
         expect(rows, table).toEqual([{ user_id: userA }]);
@@ -171,6 +185,8 @@ describe("row-level security", () => {
       "calendar_events",
       "ai_keys",
       "ai_usage",
+      "agent_sessions",
+      "agent_messages",
     ]) {
       const { rows } = await user.query(`SELECT 1 FROM ${table}`);
       expect(rows, table).toHaveLength(0);
@@ -417,6 +433,41 @@ describe("row-level security", () => {
     }
   });
 
+  it("keeps assistant conversations private, even when a message claims your own user id", async () => {
+    // Reading, renaming or deleting someone else's conversation finds nothing.
+    const read = await asUser(user, userA, () =>
+      user.query("SELECT id FROM agent_sessions WHERE id = $1", [sessions[userB]]),
+    );
+    expect(read.rows).toEqual([]);
+    const renamed = await asUser(user, userA, () =>
+      user.query("UPDATE agent_sessions SET title = 'mine' WHERE id = $1", [sessions[userB]]),
+    );
+    expect(renamed.rowCount).toBe(0);
+    const removed = await asUser(user, userA, () =>
+      user.query("DELETE FROM agent_messages WHERE session_id = $1", [sessions[userB]]),
+    );
+    expect(removed.rowCount).toBe(0);
+    // A message with my user id can't be put into someone else's conversation.
+    await expect(
+      asUser(user, userA, () =>
+        user.query(
+          "INSERT INTO agent_messages (session_id, user_id, role, content) VALUES ($1, $2, 'user', 'x')",
+          [sessions[userB], userA],
+        ),
+      ),
+    ).rejects.toThrow(/row-level security/);
+    // Actions need their preview and status; plain messages can't carry them.
+    await expect(
+      system.query(
+        "INSERT INTO agent_messages (session_id, user_id, role, content) VALUES ($1, $2, 'action', '')",
+        [sessions[userB], userB],
+      ),
+    ).rejects.toThrow(/agent_messages_action_shape/);
+    await expect(
+      system.query("UPDATE agent_sessions SET followup_count = 4 WHERE id = $1", [sessions[userB]]),
+    ).rejects.toThrow(/agent_sessions_followups/);
+  });
+
   it("lets app_system see every user (BYPASSRLS)", async () => {
     const { rows } = await system.query("SELECT count(*)::int AS n FROM history_log");
     expect(rows[0].n).toBe(2);
@@ -454,6 +505,8 @@ describe("schema housekeeping", () => {
       "calendar_events",
       "ai_keys",
       "ai_usage",
+      "agent_sessions",
+      "agent_messages",
     ]) {
       const { rows } = await system.query(
         `SELECT count(*)::int AS n FROM ${table} WHERE user_id = $1`,
