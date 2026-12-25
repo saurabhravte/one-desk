@@ -110,13 +110,6 @@ export class UpstreamError extends AppError {
   }
 }
 
-export class AiUnavailableError extends AppError {
-  readonly code = "PRECONDITION_FAILED";
-  constructor(message = "no usable AI key") {
-    super(message, "Add your AI key or upgrade to Pro to use the assistant.");
-  }
-}
-
 export function isAppError(error: unknown): error is AppError {
   return error instanceof AppError;
 }

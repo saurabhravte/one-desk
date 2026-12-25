@@ -16,15 +16,21 @@
  * - one override: `drafts.delete` (destructive) is allowed, for the Discard button.
  *   Under `runAsAgent` Corsair combines it with strict's "deny" and keeps the
  *   stricter, so the assistant still can't delete drafts (D83);
+ * - an assistant write that strict mode holds is stored by Corsair in
+ *   `corsair_permissions`; OneDesk shows it as a preview card, and on approval marks
+ *   the record approved and runs it with `executePermission` (ApprovalGateway, D94);
  * - a file sink keeps attachments over Corsair's 700 KB inline limit in memory for
  *   the moment it takes to read them (forwarding, reopening a draft).
  */
+import { AsyncLocalStorage } from "node:async_hooks";
 import { randomUUID } from "node:crypto";
-import { getCorsairPool } from "@repo/database";
+import { and, eq, getCorsairPool, systemDb } from "@repo/database";
+import { corsairPermissionsTable } from "@repo/database/schema";
 import {
   AuthMissingError,
   ReconnectRequiredError,
   createCorsair,
+  executePermission,
   runWithMode,
   toExpressHandler,
   type ExpressHandler,
@@ -200,7 +206,14 @@ export const GMAIL_METADATA_HEADERS = ["From", "To", "Cc", "Subject", "Date"];
  * tightened to `strict` for the duration, whatever the plugin's own mode.
  */
 export function runAsAgent<T>(fn: () => T): T {
-  return runWithMode("strict", fn);
+  return agentContext.run(true, () => runWithMode("strict", fn));
+}
+
+const agentContext = new AsyncLocalStorage<boolean>();
+
+/** True inside `runAsAgent` (the test fakes use it to hold writes like Corsair does). */
+export function isAgentContext(): boolean {
+  return agentContext.getStore() === true;
 }
 
 /** Everything the rest of the code may ask of Corsair. */
@@ -230,6 +243,26 @@ export function connectReturnUrl(webUrl: string = env.WEB_URL): string {
 /** Hub delivery mount path in apps/api (T2.2). */
 export const CORSAIR_DELIVERY_PATH = "/api/corsair";
 
+/** Where a held assistant action is reviewed: OneDesk's assistant page. */
+export function approvalBaseUrl(webUrl: string = env.WEB_URL): string {
+  return `${new URL(webUrl).origin}/app/ai/approve`;
+}
+
+const APPROVAL_MARKER = "onedesk-approval:";
+
+/**
+ * The token of the record Corsair just held for approval, read from its
+ * PermissionRequiredError (the message carries our review link). Null for anything else.
+ */
+export function heldApprovalToken(error: unknown): string | null {
+  if (!(error instanceof Error) || error.name !== "PermissionRequiredError") return null;
+  const at = error.message.indexOf(APPROVAL_MARKER);
+  if (at < 0) return null;
+  const link = error.message.slice(at + APPROVAL_MARKER.length).trim();
+  const token = link.split("/").pop() ?? "";
+  return /^[A-Za-z0-9_-]{16,200}$/.test(token) ? token : null;
+}
+
 export type CorsairSecrets = { kek: string; projectApiKey: string; signingSecret: string };
 
 function build(secrets: CorsairSecrets) {
@@ -250,6 +283,12 @@ function build(secrets: CorsairSecrets) {
     encryptDataAtRest: true,
     plugins: [gmail(gmailPermissions), googlecalendar(calendarPermissions)],
     permissions: { mode: "asynchronous", timeout: "15m", onTimeout: "deny" },
+    // Held assistant actions are reviewed in OneDesk's own chat (Phase 5), not on the Hub:
+    // the link names the held record, so the assistant can show it as a preview card.
+    manual: {
+      approvalBaseUrl: approvalBaseUrl(),
+      onApprovalRequired: ({ approvalUrl }) => `${APPROVAL_MARKER}${approvalUrl}`,
+    },
     hub: {
       projectApiKey: secrets.projectApiKey,
       signingSecret: secrets.signingSecret,
@@ -266,6 +305,15 @@ type CorsairInstance = ReturnType<typeof build>;
 /** Builds a real gateway. Production code uses getCorsair(); tests may call this. */
 export function createCorsairGateway(s: CorsairSecrets): CorsairGateway {
   return gatewayFor(build(s));
+}
+
+/** Tests: a real gateway and its approvals, sharing one Corsair instance. */
+export function createCorsairClients(s: CorsairSecrets): {
+  gateway: CorsairGateway;
+  approvals: ApprovalGateway;
+} {
+  const corsair = build(s);
+  return { gateway: gatewayFor(corsair), approvals: approvalsFor(corsair) };
 }
 
 function gatewayFor(corsair: CorsairInstance): CorsairGateway {
@@ -513,6 +561,104 @@ export function fileBytes(file: FileOutput): { data: Buffer } {
 }
 
 let gateway: CorsairGateway | null | undefined;
+let instance: CorsairInstance | undefined;
+
+/** A write Corsair held for approval (one `corsair_permissions` row). */
+export type HeldAction = {
+  plugin: string;
+  endpoint: string;
+  status: "pending" | "approved" | "executing" | "completed" | "denied" | "expired" | "failed";
+  expiresAt: Date;
+};
+
+/**
+ * The approval side of Corsair (D94). Every call is scoped to one person (tenant):
+ * a token held for someone else is "not found".
+ */
+export interface ApprovalGateway {
+  find(tenantId: string, token: string): Promise<HeldAction | null>;
+  /** Pending and not expired → approved / denied. False when it was no longer pending. */
+  decide(tenantId: string, token: string, decision: "approved" | "denied"): Promise<boolean>;
+  /** Runs an approved record with exactly the arguments Corsair stored. */
+  execute(tenantId: string, token: string): Promise<unknown>;
+}
+
+function approvalsFor(corsair: CorsairInstance): ApprovalGateway {
+  const record = async (tenantId: string, token: string) => {
+    const [row] = await systemDb
+      .select()
+      .from(corsairPermissionsTable)
+      .where(
+        and(
+          eq(corsairPermissionsTable.token, token),
+          eq(corsairPermissionsTable.tenantId, tenantId),
+        ),
+      );
+    return row;
+  };
+  return {
+    async find(tenantId, token) {
+      const row = await record(tenantId, token);
+      if (!row) return null;
+      return {
+        plugin: row.plugin,
+        endpoint: row.endpoint,
+        status: row.status as HeldAction["status"],
+        expiresAt: new Date(row.expiresAt),
+      };
+    },
+    async decide(tenantId, token, decision) {
+      const row = await record(tenantId, token);
+      if (!row || row.status !== "pending") return false;
+      if (Date.parse(row.expiresAt) <= Date.now()) {
+        await systemDb
+          .update(corsairPermissionsTable)
+          .set({ status: "expired", updatedAt: new Date() })
+          .where(eq(corsairPermissionsTable.id, row.id));
+        return false;
+      }
+      const changed = await systemDb
+        .update(corsairPermissionsTable)
+        .set({ status: decision, updatedAt: new Date() })
+        .where(
+          and(
+            eq(corsairPermissionsTable.id, row.id),
+            eq(corsairPermissionsTable.status, "pending"),
+          ),
+        )
+        .returning({ id: corsairPermissionsTable.id });
+      return changed.length === 1;
+    },
+    async execute(tenantId, token) {
+      const row = await record(tenantId, token);
+      if (!row || row.status !== "approved") throw new Error("held action isn't approved");
+      const out = await executePermission(corsair, token);
+      if (out.error) throw new Error(`held action failed: ${out.error}`);
+      return out.result;
+    },
+  };
+}
+
+let approvals: ApprovalGateway | null | undefined;
+
+/** Corsair's approvals, or null when Corsair isn't configured on this server. */
+export function getApprovals(): ApprovalGateway | null {
+  if (approvals === undefined) {
+    const s = secrets();
+    approvals = s ? approvalsFor(instanceFor(s)) : null;
+  }
+  return approvals;
+}
+
+/** Tests only: swap in fake approvals (or null); undefined resets. */
+export function setApprovalsForTests(fake: ApprovalGateway | null | undefined): void {
+  approvals = fake;
+}
+
+function instanceFor(s: CorsairSecrets): CorsairInstance {
+  instance ??= build(s);
+  return instance;
+}
 
 function secrets(): CorsairSecrets | null {
   const {
@@ -532,7 +678,7 @@ export function corsairConfigured(): boolean {
 export function getCorsair(): CorsairGateway | null {
   if (gateway === undefined) {
     const s = secrets();
-    gateway = s ? createCorsairGateway(s) : null;
+    gateway = s ? gatewayFor(instanceFor(s)) : null;
   }
   return gateway;
 }

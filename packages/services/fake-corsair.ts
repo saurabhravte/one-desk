@@ -5,7 +5,9 @@
  * threads, label changes, trash, labels, drafts (reading back the real MIME our
  * builder writes), sending a draft and attachment downloads.
  */
+import { randomBytes } from "node:crypto";
 import { vi } from "vitest";
+import { isAgentContext, type ApprovalGateway, type HeldAction } from "./clients/corsair";
 import type {
   CalendarApiEvent,
   CalendarGateway,
@@ -142,7 +144,7 @@ function toApi(m: FakeMessage, format: "metadata" | "full", only?: string[]): Gm
  * `owner`: when set, only that tenant sees these messages (like Corsair scoping every
  * call to one person's Google account); everyone else gets an empty mailbox.
  */
-export function createFakeMailbox(options: { owner?: string } = {}) {
+export function createFakeMailbox(options: { owner?: string; approvals?: FakeApprovals } = {}) {
   const all = new Map<string, FakeMessage>();
   const empty = new Map<string, FakeMessage>();
   const box = (tenant: string) => (options.owner && tenant !== options.owner ? empty : all);
@@ -317,6 +319,18 @@ export function createFakeMailbox(options: { owner?: string } = {}) {
       };
     }),
   } satisfies GmailGateway;
+  guardAgentWrites(gateway, "gmail", options.approvals, {
+    write: {
+      createDraft: "drafts.create",
+      updateDraft: "drafts.update",
+      sendDraft: "drafts.send",
+      modifyMessages: "messages.batchModify",
+      untrashMessage: "messages.untrash",
+      untrashThread: "threads.untrash",
+      createLabel: "labels.create",
+    },
+    destructive: ["deleteDraft", "trashMessage", "trashThread"],
+  });
 
   return {
     gateway,
@@ -344,7 +358,9 @@ export function createFakeMailbox(options: { owner?: string } = {}) {
  * Google does (all-day events by their dates, read as UTC), sorts by start and pages.
  * `owner`: as for the mailbox, other tenants see an empty calendar.
  */
-export function createFakeCalendar(options: { owner?: string; pageSize?: number } = {}) {
+export function createFakeCalendar(
+  options: { owner?: string; pageSize?: number; approvals?: FakeApprovals } = {},
+) {
   const events = new Map<string, CalendarApiEvent>();
   /** Emails Google would have sent: one entry per write with sendUpdates "all". */
   const notified: { eventId: string; kind: "update" | "cancel"; to: string[] }[] = [];
@@ -430,6 +446,10 @@ export function createFakeCalendar(options: { owner?: string; pageSize?: number 
       }
     }),
   } satisfies CalendarGateway;
+  guardAgentWrites(gateway, "googlecalendar", options.approvals, {
+    write: { createEvent: "events.create", updateEvent: "events.update" },
+    destructive: ["deleteEvent"],
+  });
 
   return {
     gateway,
@@ -461,4 +481,111 @@ export function timedEvent(
     etag: '"1"',
     ...extra,
   };
+}
+
+// ── the assistant's writes (strict mode) ────────────────────────────────────────
+
+type FakeHeld = HeldAction & { tenant: string; run: () => Promise<unknown> };
+
+/**
+ * Corsair's approvals for tests (D94): a write made inside `runAsAgent` is held instead
+ * of run, with an error shaped like Corsair's PermissionRequiredError (our review link
+ * carries the token); approving and executing runs the original call.
+ */
+export function createFakeApprovals() {
+  const held = new Map<string, FakeHeld>();
+  const mine = (tenant: string, token: string) => {
+    const h = held.get(token);
+    return h && h.tenant === tenant ? h : undefined;
+  };
+  const gateway: ApprovalGateway = {
+    find: vi.fn<ApprovalGateway["find"]>(async (tenant, token) => {
+      const h = mine(tenant, token);
+      return h
+        ? { plugin: h.plugin, endpoint: h.endpoint, status: h.status, expiresAt: h.expiresAt }
+        : null;
+    }),
+    decide: vi.fn<ApprovalGateway["decide"]>(async (tenant, token, decision) => {
+      const h = mine(tenant, token);
+      if (!h || h.status !== "pending") return false;
+      if (h.expiresAt.getTime() <= Date.now()) {
+        h.status = "expired";
+        return false;
+      }
+      h.status = decision;
+      return true;
+    }),
+    execute: vi.fn<ApprovalGateway["execute"]>(async (tenant, token) => {
+      const h = mine(tenant, token);
+      if (!h || h.status !== "approved") throw new Error("held action isn't approved");
+      h.status = "executing";
+      try {
+        const result = await h.run();
+        h.status = "completed";
+        return result;
+      } catch (error) {
+        h.status = "failed";
+        throw error;
+      }
+    }),
+  };
+  return {
+    gateway,
+    held,
+    /** Holds a call like Corsair does: stores it and throws PermissionRequiredError. */
+    hold(tenant: string, plugin: string, endpoint: string, run: () => Promise<unknown>): never {
+      const token = randomBytes(32).toString("hex");
+      held.set(token, {
+        tenant,
+        plugin,
+        endpoint,
+        status: "pending",
+        expiresAt: new Date(Date.now() + 15 * 60_000),
+        run,
+      });
+      const error = new Error(`onedesk-approval:http://localhost:3000/app/ai/approve/${token}`);
+      error.name = "PermissionRequiredError";
+      throw error;
+    },
+    /** Pending tokens, oldest first. */
+    pending: () => [...held.entries()].filter(([, h]) => h.status === "pending").map(([t]) => t),
+    expire(token: string) {
+      const h = held.get(token);
+      if (h) h.expiresAt = new Date(Date.now() - 1000);
+    },
+  };
+}
+export type FakeApprovals = ReturnType<typeof createFakeApprovals>;
+
+/** Inside `runAsAgent`: writes are held (or refused without approvals), destructive calls denied. */
+function guardAgentWrites(
+  gateway: object,
+  plugin: string,
+  approvals: FakeApprovals | undefined,
+  methods: { write: Record<string, string>; destructive: string[] },
+) {
+  const target = gateway as Record<
+    string,
+    (tenant: string, ...rest: unknown[]) => Promise<unknown>
+  >;
+  const denied = (endpoint: string) => {
+    const error = new Error(`Action '${endpoint}' is not allowed.`);
+    error.name = "PermissionDeniedError";
+    return error;
+  };
+  for (const [name, endpoint] of Object.entries(methods.write)) {
+    const original = target[name]!;
+    target[name] = vi.fn(async (tenant: string, ...rest: unknown[]) => {
+      if (!isAgentContext()) return original(tenant, ...rest);
+      if (!approvals) throw denied(endpoint);
+      return approvals.hold(tenant, plugin, endpoint, () => original(tenant, ...rest));
+    });
+  }
+  for (const name of methods.destructive) {
+    const original = target[name]!;
+    target[name] = vi.fn(async (tenant: string, ...rest: unknown[]) => {
+      if (isAgentContext()) throw denied(name);
+      return original(tenant, ...rest);
+    });
+  }
 }

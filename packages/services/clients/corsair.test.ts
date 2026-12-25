@@ -9,8 +9,10 @@ import { testDatabaseUrls, truncateAppTables } from "@repo/database/testing";
 import {
   connectReturnUrl,
   corsairAuthProblem,
+  createCorsairClients,
   createCorsairGateway,
   fileBytes,
+  heldApprovalToken,
   installAttachmentSink,
   runAsAgent,
 } from "./corsair";
@@ -88,6 +90,59 @@ describe("permissions (D80, D83)", () => {
         corsairAuthProblem(error) ? "reached Google" : `blocked: ${String(error)}`,
     );
     expect(asAgent).not.toBe("reached Google");
+  });
+});
+
+describe("the assistant's writes are held for approval (D94)", () => {
+  const real = createCorsairClients({
+    kek: randomBytes(32).toString("base64"),
+    projectApiKey: "ck_dev_onedesk_unit_tests",
+    signingSecret: randomBytes(24).toString("base64"),
+  });
+
+  async function heldSend(tenant: string) {
+    const error = await runAsAgent(() => real.gateway.gmail.sendDraft(tenant, "r1")).then(
+      () => null,
+      (e: unknown) => e,
+    );
+    return heldApprovalToken(error);
+  }
+
+  it("holds a send as a pending record named by our review link, before any Gmail call", async () => {
+    const tenant = randomUUID();
+    const token = await heldSend(tenant);
+    expect(token).toMatch(/^[A-Za-z0-9_-]{16,}$/);
+    const held = await real.approvals.find(tenant, token!);
+    expect(held).toMatchObject({ plugin: "gmail", endpoint: "drafts.send", status: "pending" });
+    expect(held!.expiresAt.getTime()).toBeGreaterThan(Date.now());
+    // Someone else can't see, approve or run it.
+    expect(await real.approvals.find(randomUUID(), token!)).toBeNull();
+    expect(await real.approvals.decide(randomUUID(), token!, "approved")).toBe(false);
+    await expect(real.approvals.execute(randomUUID(), token!)).rejects.toThrow("isn't approved");
+  });
+
+  it("runs only after approval, and only once a decision is made", async () => {
+    const tenant = randomUUID();
+    const token = (await heldSend(tenant))!;
+    // Not approved yet: refuses.
+    await expect(real.approvals.execute(tenant, token)).rejects.toThrow("isn't approved");
+    expect(await real.approvals.decide(tenant, token, "approved")).toBe(true);
+    expect(await real.approvals.decide(tenant, token, "denied")).toBe(false);
+    // Approved: Corsair calls Gmail with the stored draft id (and stops at the missing grant).
+    const ran = await real.approvals.execute(tenant, token).then(
+      () => "ran",
+      (e: unknown) =>
+        corsairAuthProblem(e) || /held action failed/.test(String(e)) ? "reached Gmail" : String(e),
+    );
+    expect(ran).toBe("reached Gmail");
+  });
+
+  it("can be cancelled, and a cancelled record never runs", async () => {
+    const tenant = randomUUID();
+    const token = (await heldSend(tenant))!;
+    expect(await real.approvals.decide(tenant, token, "denied")).toBe(true);
+    expect((await real.approvals.find(tenant, token))?.status).toBe("denied");
+    await expect(real.approvals.execute(tenant, token)).rejects.toThrow("isn't approved");
   });
 });
 
