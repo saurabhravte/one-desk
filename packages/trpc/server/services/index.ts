@@ -2,6 +2,7 @@
  * One instance of every service, wired together here (the only place services meet).
  * Routers and apps/api import from this file.
  */
+import AiService from "@repo/services/ai";
 import AuthService from "@repo/services/auth";
 import CalendarService from "@repo/services/calendar";
 import DashboardService from "@repo/services/dashboard";
@@ -20,4 +21,5 @@ export const integrationsService = new IntegrationsService(historyService);
 export const gmailService = new GmailService(historyService, integrationsService);
 export const composeService = new ComposeService(historyService, gmailService);
 export const calendarService = new CalendarService(historyService, integrationsService);
+export const aiService = new AiService(historyService);
 export const webhooksService = new WebhooksService(userService, historyService);

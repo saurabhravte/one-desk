@@ -7,6 +7,7 @@ import { dashboardRouter } from "./routes/dashboard/route";
 import { gmailRouter } from "./routes/gmail/route";
 import { calendarRouter } from "./routes/calendar/route";
 import { integrationsRouter } from "./routes/integrations/route";
+import { aiRouter } from "./routes/ai/route";
 
 export const serverRouter = router({
   health: healthRouter,
@@ -16,6 +17,7 @@ export const serverRouter = router({
   integrations: integrationsRouter,
   gmail: gmailRouter,
   calendar: calendarRouter,
+  ai: aiRouter,
 });
 
 export { createContext, createContextFromToken, bearerToken } from "./context";

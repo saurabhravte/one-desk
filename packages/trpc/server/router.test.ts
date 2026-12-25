@@ -557,6 +557,67 @@ describe("signed-in procedures", () => {
     expect((await asMe.calendar.range(week)).events.map((e) => e.title)).toEqual(["Planning"]);
   });
 
+  it("ai keys: check, save, model, remove; the key never comes back; nothing crosses", async () => {
+    await seedUser("user_me");
+    await seedUser("user_other");
+    const asMe = createCaller(createContextFromToken(signTestSessionToken({ sub: "user_me" })));
+    const asOther = createCaller(
+      createContextFromToken(signTestSessionToken({ sub: "user_other" })),
+    );
+    const KEY = "sk-proj-routerkey0123456789LAST";
+    const provider = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const auth = new Headers(init?.headers).get("authorization");
+      return auth === `Bearer ${KEY}`
+        ? Response.json({ data: [] })
+        : new Response("{}", { status: 401 });
+    });
+    vi.stubGlobal("fetch", provider);
+    try {
+      const before = await asMe.ai.providers();
+      expect(before.providers.map((p) => [p.id, p.locked, p.key])).toEqual([
+        ["openai", false, null],
+        ["gemini", true, null],
+        ["anthropic", true, null],
+      ]);
+      expect(before.status.reason).toBe("add_key");
+
+      expect(await asMe.ai.checkKey({ provider: "openai", key: KEY })).toEqual({ ok: true });
+      const wrong = await errorOf(
+        asMe.ai.checkKey({ provider: "openai", key: "sk-proj-wrongkey0123456789abcd" }),
+      );
+      expect([wrong.code, wrong.message]).toEqual([
+        "BAD_REQUEST",
+        "That key didn't work. Check you copied all of it.",
+      ]);
+      const locked = await errorOf(
+        asMe.ai.checkKey({ provider: "gemini", key: "AIzaSyD-0123456789abcdefghijk" }),
+      );
+      expect([locked.code, locked.message]).toEqual([
+        "FORBIDDEN",
+        "Google Gemini keys are available on Pro.",
+      ]);
+      const short = await errorOf(asMe.ai.checkKey({ provider: "openai", key: "sk-1" }));
+      expect(short.code).toBe("BAD_REQUEST");
+
+      const saved = await asMe.ai.saveKey({ provider: "openai", key: KEY });
+      expect(saved).toMatchObject({ last4: "LAST", model: "gpt-6-luna" });
+      expect(await asMe.ai.setModel({ provider: "openai", model: "gpt-6-sol" })).toMatchObject({
+        model: "gpt-6-sol",
+      });
+      const page = await asMe.ai.providers();
+      expect(page.status).toMatchObject({ available: true, source: "own", model: "gpt-6-sol" });
+      expect(JSON.stringify([saved, page])).not.toContain(KEY);
+
+      // Another person sees no key and can't remove mine.
+      expect((await asOther.ai.providers()).providers.every((p) => p.key === null)).toBe(true);
+      expect(await asOther.ai.removeKey({ provider: "openai" })).toEqual({ removed: false });
+      expect(await asMe.ai.removeKey({ provider: "openai" })).toEqual({ removed: true });
+      expect((await asMe.ai.providers()).providers[0]?.key).toBeNull();
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
   it("user.syncTimeZone stores the browser zone and rejects nonsense", async () => {
     await seedUser("user_me");
     const caller = createCaller(createContextFromToken(signTestSessionToken({ sub: "user_me" })));
