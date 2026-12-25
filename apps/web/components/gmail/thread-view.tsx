@@ -23,6 +23,7 @@ import { errorMessage } from "~/lib/error-message";
 import { formatBytes, formatLongDateTime } from "~/lib/format";
 import { cn } from "~/lib/utils";
 import { LabelMenu } from "./label-menu";
+import { PriorityMenu } from "./priority-menu";
 import type { InboxSearch } from "./views";
 
 type Message = MailThread["messages"][number];
@@ -153,6 +154,7 @@ export function ThreadView({ threadId, search }: { threadId: string; search: Inb
           {t.priority === "urgent" || t.priority === "important" ? (
             <PriorityPill priority={t.priority} />
           ) : null}
+          <PriorityMenu threadId={t.threadId} priority={t.priority} />
         </div>
         {t.offline ? (
           <p role="status" className="text-small text-muted-foreground flex items-center gap-2">

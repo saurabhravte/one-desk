@@ -234,6 +234,18 @@ describe("a conversation", () => {
     expect(screen.queryByText(/marked as read/)).toBeNull();
   });
 
+  it("lets you set its priority, which the assistant then leaves alone (T5.2)", async () => {
+    const user = userEvent.setup();
+    twoConversations();
+    await renderApp("/app/inbox/t_budget");
+    await screen.findByRole("heading", { level: 1, name: "Budget for March" });
+    await user.click(screen.getByRole("button", { name: /^Priority: .*\. Change$/ }));
+    await user.click(await screen.findByRole("menuitemradio", { name: "Urgent" }));
+    expect(api.setPriority).toHaveBeenCalledWith({ threadId: "t_budget", level: "urgent" });
+    expect(await screen.findByText("Marked as urgent.")).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Priority: Urgent. Change" })).toBeTruthy();
+  });
+
   it("says when it is showing the copy OneDesk saved", async () => {
     twoConversations();
     mail.threads.set("t_lunch", {

@@ -535,6 +535,146 @@ const aiDefaults = {
   },
 };
 
+// ── the assistant ──────────────────────────────────────────────────────────
+
+type AgentSessionOut = RouterOutputs["ai"]["session"];
+type AgentMessageOut = AgentSessionOut["messages"][number];
+
+let agentSeq = 0;
+/** One message for assistant tests. */
+export function fakeAgentMessage(overrides: Partial<AgentMessageOut> = {}): AgentMessageOut {
+  agentSeq += 1;
+  return {
+    id: `8f1d6c2e-0000-4000-8000-${String(agentSeq).padStart(12, "0")}`,
+    role: "assistant",
+    content: "Sure.",
+    createdAt: new Date(Date.UTC(2026, 11, 25, 6, 0, agentSeq)).toISOString(),
+    action: null,
+    actionStatus: null,
+    error: null,
+    ...overrides,
+  };
+}
+
+export const SAMPLE_EMAIL_ACTION = {
+  kind: "email" as const,
+  to: ["sam@example.com"],
+  cc: [],
+  subject: "Agenda for tomorrow",
+  body: "Hi Sam,\n1. Budget\n2. Hiring",
+  inReplyTo: null,
+  unfamiliar: [],
+};
+export const SAMPLE_EVENT_ACTION = {
+  kind: "event" as const,
+  title: "Call with Sam",
+  allDay: false,
+  start: "2026-12-26T04:30:00.000Z",
+  end: "2026-12-26T05:00:00.000Z",
+  timeZone: "Asia/Kolkata",
+  location: "",
+  description: "",
+  guests: ["sam@example.com"],
+  meet: true,
+  unfamiliar: [],
+};
+
+/** The fake server's conversations. */
+export const assistant = {
+  sessions: new Map<string, AgentSessionOut>(),
+};
+
+const SESSION_ID = "5e551000-0000-4000-8000-000000000001";
+
+const assistantDefaults = {
+  aiSessions: async (): Promise<RouterOutputs["ai"]["sessions"]> => ({
+    items: [...assistant.sessions.values()].map((s) => ({
+      id: s.id,
+      title: s.title,
+      updatedAt: "2026-12-25T06:00:00.000Z",
+      pending: s.messages.filter((m) => m.actionStatus === "pending").length,
+    })),
+  }),
+  aiSession: async (input: { id: string }): Promise<AgentSessionOut> => {
+    const s = assistant.sessions.get(input.id);
+    if (!s)
+      throw Object.assign(new Error("Not found."), {
+        name: "TRPCClientError",
+        data: { httpStatus: 404 },
+      });
+    return structuredClone(s);
+  },
+  aiRecentActions: async (): Promise<RouterOutputs["ai"]["recentActions"]> => ({ items: [] }),
+  /** Answers "Sure." in a new or the given conversation. */
+  aiSend: async (input: {
+    sessionId?: string;
+    text: string;
+  }): Promise<RouterOutputs["ai"]["send"]> => {
+    const id = input.sessionId ?? SESSION_ID;
+    const session = assistant.sessions.get(id) ?? {
+      id,
+      title: input.text.slice(0, 60),
+      messages: [],
+      questionsLeft: 2,
+    };
+    const added = [
+      fakeAgentMessage({ role: "user", content: input.text }),
+      fakeAgentMessage({ role: "assistant", content: "Sure." }),
+    ];
+    session.messages.push(...added);
+    assistant.sessions.set(id, session);
+    return { sessionId: id, messages: added };
+  },
+  aiApprove: async (input: { messageId: string }) => decideFake(input.messageId, "done"),
+  aiDeny: async (input: { messageId: string }) => decideFake(input.messageId, "denied"),
+  aiEdit: async (input: {
+    messageId: string;
+    email?: { to: string[]; cc: string[]; subject: string; body: string };
+  }) => {
+    const m = findFake(input.messageId);
+    if (input.email && m.action?.kind === "email") m.action = { ...m.action, ...input.email };
+    return { message: structuredClone(m) };
+  },
+  aiDeleteSession: async (input: { id: string }) => ({
+    deleted: assistant.sessions.delete(input.id),
+  }),
+  setPriority: async (input: {
+    threadId: string;
+    level: "urgent" | "important" | "normal" | "low";
+  }) => ({
+    level: input.level,
+    count: 1,
+  }),
+};
+
+function findFake(messageId: string): AgentMessageOut {
+  for (const s of assistant.sessions.values()) {
+    const m = s.messages.find((x) => x.id === messageId);
+    if (m) return m;
+  }
+  throw new Error("no such message");
+}
+
+function decideFake(messageId: string, status: "done" | "denied") {
+  const m = findFake(messageId);
+  m.actionStatus = status;
+  if (status === "done") {
+    m.content =
+      m.action?.kind === "email" ? `Sent to ${m.action.to.join(", ")}.` : "Added to your calendar.";
+  }
+  return { message: structuredClone(m) };
+}
+
+/** Puts a conversation with these messages on the fake server. */
+export function setConversation(
+  messages: AgentMessageOut[],
+  id = SESSION_ID,
+  title = "Plan the week",
+) {
+  assistant.sessions.set(id, { id, title, messages, questionsLeft: 2 });
+  return id;
+}
+
 export const api = {
   me: vi.fn(async () => ({
     sessionId: "sess_1",
@@ -624,6 +764,15 @@ export const api = {
   aiSaveKey: vi.fn(aiDefaults.aiSaveKey),
   aiRemoveKey: vi.fn(aiDefaults.aiRemoveKey),
   aiSetModel: vi.fn(aiDefaults.aiSetModel),
+  aiSessions: vi.fn(assistantDefaults.aiSessions),
+  aiSession: vi.fn(assistantDefaults.aiSession),
+  aiRecentActions: vi.fn(assistantDefaults.aiRecentActions),
+  aiSend: vi.fn(assistantDefaults.aiSend),
+  aiApprove: vi.fn(assistantDefaults.aiApprove),
+  aiDeny: vi.fn(assistantDefaults.aiDeny),
+  aiEdit: vi.fn(assistantDefaults.aiEdit),
+  aiDeleteSession: vi.fn(assistantDefaults.aiDeleteSession),
+  setPriority: vi.fn(assistantDefaults.setPriority),
 };
 
 function options(key: string, queryFn: () => Promise<unknown>) {
@@ -677,7 +826,12 @@ export const fakeTrpc = {
     preferences: procedure("calendar.preferences", () => api.calendarPreferences()),
   },
   integrations: { list: { queryOptions: options("integrations.list", () => api.integrations()) } },
-  ai: { providers: procedure("ai.providers", () => api.aiProviders()) },
+  ai: {
+    providers: procedure("ai.providers", () => api.aiProviders()),
+    sessions: procedure("ai.sessions", () => api.aiSessions()),
+    session: procedure("ai.session", (input: { id: string }) => api.aiSession(input)),
+    recentActions: procedure("ai.recentActions", () => api.aiRecentActions()),
+  },
 } as unknown as RouterContext["trpc"];
 
 export const fakeClient = {
@@ -718,6 +872,10 @@ export const fakeClient = {
     cancelSend: { mutate: (input: { actionId: string }) => api.cancelSend(input) },
     sendStatus: { query: (input: { actionId: string }) => api.sendStatus(input) },
     createLabel: { mutate: (input: { name: string }) => api.createLabel(input) },
+    setPriority: {
+      mutate: (input: { threadId: string; level: "urgent" | "important" | "normal" | "low" }) =>
+        api.setPriority(input),
+    },
   },
   calendar: {
     sync: { mutate: (input: { from: string; to: string }) => api.calendarSync(input) },
@@ -739,6 +897,11 @@ export const fakeClient = {
     setModel: {
       mutate: (input: { provider: AiProviderId; model: string }) => api.aiSetModel(input),
     },
+    send: { mutate: (input: { sessionId?: string; text: string }) => api.aiSend(input) },
+    approveAction: { mutate: (input: { messageId: string }) => api.aiApprove(input) },
+    denyAction: { mutate: (input: { messageId: string }) => api.aiDeny(input) },
+    editAction: { mutate: (input: Parameters<typeof api.aiEdit>[0]) => api.aiEdit(input) },
+    deleteSession: { mutate: (input: { id: string }) => api.aiDeleteSession(input) },
   },
   user: {
     dismissChecklist: { mutate: () => api.dismissChecklist() },
@@ -819,6 +982,15 @@ export function resetApi() {
     fn.mockImplementation(impl);
   }
   ai.state = fakeAiProviders();
+  for (const [name, impl] of Object.entries(assistantDefaults)) {
+    const fn = api[name as keyof typeof assistantDefaults] as unknown as {
+      mockReset: () => void;
+      mockImplementation: (f: unknown) => void;
+    };
+    fn.mockReset();
+    fn.mockImplementation(impl);
+  }
+  assistant.sessions.clear();
   setCalendar([]);
   setMailbox([]);
 }

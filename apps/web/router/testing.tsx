@@ -16,7 +16,12 @@ import { fakeTrpc } from "./test-api";
 export {
   ai,
   api,
+  assistant,
+  fakeAgentMessage,
   fakeAiProviders,
+  SAMPLE_EMAIL_ACTION,
+  SAMPLE_EVENT_ACTION,
+  setConversation,
   fakeComposeState,
   fakeConversation,
   fakeIntegrations,

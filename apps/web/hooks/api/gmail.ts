@@ -290,3 +290,41 @@ export function useMailAction() {
     [mutation],
   );
 }
+
+// ── priority (T5.2) ──────────────────────────────────────────────────────────
+
+export type PriorityLevel = NonNullable<MailThread["priority"]>;
+
+const PRIORITY_WORD: Record<PriorityLevel, string> = {
+  urgent: "urgent",
+  important: "important",
+  normal: "normal",
+  low: "low priority",
+};
+
+/** Your own priority for a conversation; the assistant won't change it afterwards. */
+export function useSetPriority() {
+  const trpc = useTRPC();
+  const client = useTRPCClient();
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (input: { threadId: string; level: PriorityLevel }) =>
+      client.gmail.setPriority.mutate(input),
+    onMutate: async ({ threadId, level }) => {
+      const key = trpc.gmail.thread.queryOptions({ threadId }).queryKey;
+      await queryClient.cancelQueries({ queryKey: key });
+      const before = queryClient.getQueryData<MailThread>(key);
+      if (before) queryClient.setQueryData<MailThread>(key, { ...before, priority: level });
+      return { key, before };
+    },
+    onError: (error, _input, context) => {
+      if (context?.before) queryClient.setQueryData(context.key, context.before);
+      notify.error(errorMessage(error, "We couldn't change the priority. Try again."));
+    },
+    onSuccess: ({ level }) => notify.success(`Marked as ${PRIORITY_WORD[level]}.`),
+    onSettled: () => {
+      void queryClient.invalidateQueries(trpc.gmail.list.pathFilter());
+      void queryClient.invalidateQueries(trpc.dashboard.summary.pathFilter());
+    },
+  });
+}
