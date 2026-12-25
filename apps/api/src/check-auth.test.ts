@@ -1,7 +1,14 @@
 /** `pnpm auth:check`: finds the setting that makes the API refuse sign-ins, without printing keys. */
 import { generateKeyPairSync } from "node:crypto";
 import { describe, expect, it, vi } from "vitest";
-import { issuerFromPublishableKey, localChecks, pemModulus, remoteChecks } from "./check-auth";
+import { createPublicKey } from "node:crypto";
+import {
+  envLineFor,
+  issuerFromPublishableKey,
+  localChecks,
+  pemModulus,
+  remoteChecks,
+} from "./check-auth";
 
 const HOST = "clever-cat-12.clerk.accounts.dev";
 const PK = `pk_test_${Buffer.from(`${HOST}$`).toString("base64")}`;
@@ -92,5 +99,31 @@ describe("auth:check", () => {
       "CLERK_JWT_KEY is the signing key of that Clerk app",
       "CLERK_SECRET_KEY is accepted by Clerk",
     ]);
+  });
+
+  it("prints the exact CLERK_JWT_KEY line when it's still the placeholder, and doesn't blame the secret key", async () => {
+    const jwk = createPublicKey(MY_PEM).export({ format: "jwk" }) as { n: string; e: string };
+    const key = { kty: "RSA", n: jwk.n, e: jwk.e };
+    const fetchImpl = vi.fn(async () =>
+      Response.json({ keys: [key] }, { headers: { date: new Date().toUTCString() } }),
+    );
+    const checks = await remoteChecks(
+      env({
+        CLERK_JWT_KEY: '"-----BEGIN PUBLIC KEY-----\\nREPLACE_ME\\n-----END PUBLIC KEY-----"',
+      }),
+      `https://${HOST}`,
+      fetchImpl as unknown as typeof fetch,
+    );
+    const offer = checks.find(
+      (c) => c.label === "CLERK_JWT_KEY can be filled in from your Clerk app",
+    );
+    const line = envLineFor(key)!;
+    expect(offer?.fix).toContain(line);
+    // The line, as dotenv reads it, is the same key.
+    const value = line.slice('CLERK_JWT_KEY="'.length, -1);
+    expect(pemModulus(value)).toBe(jwk.n);
+    expect(
+      checks.find((c) => c.label === "CLERK_SECRET_KEY belongs to the same Clerk app")?.ok,
+    ).toBe(true);
   });
 });

@@ -38,6 +38,22 @@ export function pemModulus(pem: string): string | null {
 }
 
 const placeholder = (v: string | undefined) => !v || v.includes("REPLACE_ME");
+
+type JwkKey = { kty?: string; n?: string; e?: string };
+
+/** The `.env` line for a Clerk signing key (RSA JWK → one-line PEM with \n). */
+export function envLineFor(key: JwkKey): string | null {
+  if (key.kty !== "RSA" || !key.n || !key.e) return null;
+  try {
+    const pem = createPublicKey({ key: { kty: "RSA", n: key.n, e: key.e }, format: "jwk" })
+      .export({ type: "spki", format: "pem" })
+      .toString()
+      .trim();
+    return `CLERK_JWT_KEY="${pem.replace(/\r?\n/g, "\\n")}"`;
+  } catch {
+    return null;
+  }
+}
 const trimSlash = (s: string) => s.replace(/\/+$/, "");
 
 /** The checks that need no network. */
@@ -134,7 +150,10 @@ export async function remoteChecks(
   fetchImpl: typeof fetch = fetch,
 ): Promise<Check[]> {
   const checks: Check[] = [];
-  const mine = env.CLERK_JWT_KEY ? pemModulus(env.CLERK_JWT_KEY) : null;
+  const mine =
+    env.CLERK_JWT_KEY && !placeholder(env.CLERK_JWT_KEY) ? pemModulus(env.CLERK_JWT_KEY) : null;
+  /** The signing keys of the publishable key's Clerk app (from its public JWKS). */
+  let appKeys: string[] = [];
   try {
     const res = await fetchImpl(`${issuer}/.well-known/jwks.json`, {
       signal: AbortSignal.timeout(10_000),
@@ -153,8 +172,17 @@ export async function remoteChecks(
           }),
       });
     }
-    const jwks = (await res.json()) as { keys?: { n?: string }[] };
+    const jwks = (await res.json()) as { keys?: JwkKey[] };
     const keys = (jwks.keys ?? []).map((k) => k.n).filter(Boolean);
+    appKeys = keys as string[];
+    const line = jwks.keys?.[0] ? envLineFor(jwks.keys[0]) : null;
+    if (!mine && line) {
+      checks.push({
+        ok: false,
+        label: "CLERK_JWT_KEY can be filled in from your Clerk app",
+        fix: `Put this line in the root .env (it's a public key, safe to copy), replacing the CLERK_JWT_KEY line:\n${line}`,
+      });
+    }
     if (mine) {
       const ok = keys.includes(mine);
       checks.push({
@@ -189,7 +217,9 @@ export async function remoteChecks(
         });
       } else {
         const jwks = (await res.json()) as { keys?: { n?: string }[] };
-        const ok = mine !== null && (jwks.keys ?? []).some((k) => k.n === mine);
+        // Same app = the secret key's signing keys are the publishable key's app's keys.
+        const secretKeys = (jwks.keys ?? []).map((k) => k.n);
+        const ok = secretKeys.some((n) => n !== undefined && appKeys.includes(n));
         checks.push({
           ok,
           label: "CLERK_SECRET_KEY belongs to the same Clerk app",
@@ -216,7 +246,7 @@ async function main() {
   for (const c of checks) {
     if (!c.ok) failed += 1;
     console.log(`${c.ok ? "✓" : "✗"} ${c.label}`);
-    if (!c.ok && c.fix) console.log(`    → ${c.fix}`);
+    if (!c.ok && c.fix) console.log(`    → ${c.fix.replace(/\n/g, "\n      ")}`);
   }
   console.log(
     failed
