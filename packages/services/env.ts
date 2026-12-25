@@ -67,6 +67,11 @@ const envSchema = z
         "must end in /api/corsair",
       )
       .optional(),
+
+    // AI (Phase 5). The app's own OpenAI key, used only for Pro people without their own
+    // key (D21); without it, AI needs people's own keys. Model: the cheap tier only (D92).
+    OPENAI_API_KEY: z.string().startsWith("sk-").min(20).optional(),
+    AI_MODEL_DEFAULT: z.string().min(1).max(100).default("gpt-6-luna"),
   })
   .superRefine((e, ctx) => {
     const set = [e.CORSAIR_KEK, e.CORSAIR_API_KEY, e.CORSAIR_SIGNING_SECRET].filter(Boolean).length;
