@@ -123,6 +123,15 @@ export const markReadInputSchema = threadsInputSchema.extend({
   auto: z.boolean().default(false),
 });
 export const starInputSchema = threadsInputSchema.extend({ starred: z.boolean() });
+/** The person's own priority for a conversation (T5.2); the assistant won't change it. */
+export const setPriorityInputSchema = z.object({
+  threadId: threadIdSchema,
+  level: priorityLevelSchema,
+});
+export const setPriorityOutputSchema = z.object({
+  level: priorityLevelSchema,
+  count: z.number().int().positive(),
+});
 export const labelInputSchema = threadsInputSchema.extend({
   labelId: labelIdSchema,
   on: z.boolean(),

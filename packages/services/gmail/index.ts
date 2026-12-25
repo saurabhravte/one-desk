@@ -262,6 +262,7 @@ export default class GmailService {
       changed += await this.fetchNew(userId, account, gateway, since, SYNC_MAX_NEW);
       changed += await this.reconcile(userId, gateway);
     });
+    if (changed > 0) await queueSorting(userId);
     const updated = await withUserTx(userId, async (tx) => {
       const [row] = await tx
         .update(connectedAccountsTable)
@@ -292,6 +293,7 @@ export default class GmailService {
         .where(eq(connectedAccountsTable.id, account.id)),
     );
     logger.info("Gmail import finished", { imported });
+    if (imported > 0) await queueSorting(userId);
     return { imported };
   }
 
@@ -734,6 +736,11 @@ export default class GmailService {
 }
 
 type HistoryAction = Parameters<HistoryService["log"]>[2]["action"];
+
+/** New mail gets sorted by priority in the background (T5.2); one job per person at a time. */
+async function queueSorting(userId: string): Promise<void> {
+  await enqueueJob("classify-mail", { userId }, { singletonKey: `classify-mail:${userId}` });
+}
 
 export class ThreadNotFoundError extends AppError {
   readonly code = "NOT_FOUND";

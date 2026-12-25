@@ -3,6 +3,8 @@
  * Routers and apps/api import from this file.
  */
 import AiService from "@repo/services/ai";
+import AgentService from "@repo/services/ai/agent";
+import PriorityService from "@repo/services/ai/priority";
 import AuthService from "@repo/services/auth";
 import CalendarService from "@repo/services/calendar";
 import DashboardService from "@repo/services/dashboard";
@@ -22,4 +24,12 @@ export const gmailService = new GmailService(historyService, integrationsService
 export const composeService = new ComposeService(historyService, gmailService);
 export const calendarService = new CalendarService(historyService, integrationsService);
 export const aiService = new AiService(historyService);
+export const priorityService = new PriorityService(aiService, historyService);
+export const agentService = new AgentService(
+  aiService,
+  historyService,
+  gmailService,
+  composeService,
+  calendarService,
+);
 export const webhooksService = new WebhooksService(userService, historyService);

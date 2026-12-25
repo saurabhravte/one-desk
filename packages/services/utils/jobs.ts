@@ -5,7 +5,12 @@
  */
 import { logger } from "@repo/logger";
 
-export const JOB_NAMES = ["gmail-import", "gmail-send", "calendar-import"] as const;
+export const JOB_NAMES = [
+  "gmail-import",
+  "gmail-send",
+  "calendar-import",
+  "classify-mail",
+] as const;
 export type JobName = (typeof JOB_NAMES)[number];
 /** Job data never carries secrets or mail content: who it's for, and row ids. */
 export type JobDataMap = {
@@ -14,6 +19,8 @@ export type JobDataMap = {
   "gmail-send": { userId: string; actionId: string };
   /** First Calendar import: 30 days back, 180 ahead (T2.6, Phase 4). */
   "calendar-import": { userId: string };
+  /** Sorts new inbox mail by priority with the person's AI (T5.2). */
+  "classify-mail": { userId: string };
 };
 export type JobData<N extends JobName = JobName> = JobDataMap[N];
 export type EnqueueOptions = {

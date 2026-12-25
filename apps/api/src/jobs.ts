@@ -24,12 +24,15 @@ const QUEUE_OPTIONS: Record<
   "gmail-send": { retryLimit: 5, retryDelay: 5, expireInSeconds: 2 * 60 },
   // 211 days of events is a few pages of 250: minutes at most.
   "calendar-import": { retryLimit: 3, retryDelay: 60, expireInSeconds: 10 * 60 },
+  // 20 short AI calls; a failure is retried once, the next sync queues the rest anyway.
+  "classify-mail": { retryLimit: 1, retryDelay: 30, expireInSeconds: 5 * 60 },
 };
 
 const DATA_SCHEMAS: { [N in JobName]: z.ZodType<JobData<N>> } = {
   "gmail-import": z.object({ userId: z.uuid() }),
   "gmail-send": z.object({ userId: z.uuid(), actionId: z.uuid() }),
   "calendar-import": z.object({ userId: z.uuid() }),
+  "classify-mail": z.object({ userId: z.uuid() }),
 };
 
 /** Hourly: removes attachment uploads older than a day (D85). */

@@ -22,10 +22,12 @@ import {
   threadInputSchema,
   threadSchema,
   threadsInputSchema,
+  setPriorityInputSchema,
+  setPriorityOutputSchema,
 } from "@repo/services/gmail/model";
 import { z } from "zod";
 import { zodUndefinedModel } from "../../schema";
-import { composeService, gmailService } from "../../services";
+import { composeService, gmailService, priorityService } from "../../services";
 import { protectedProcedure, rateLimitedProcedure, router } from "../../trpc";
 import { generatePath } from "../../utils/path-generator";
 
@@ -85,6 +87,15 @@ export const gmailRouter = router({
     .output(actionResultSchema)
     .mutation(({ ctx, input }) =>
       gmailService.markRead(ctx.auth.userId, input.threadIds, input.read, input.auto),
+    ),
+
+  /** Your own priority for a conversation; the assistant never overrides it (T5.2). */
+  setPriority: protectedProcedure
+    .meta({ openapi: { method: "POST", path: getPath("/priority"), tags: TAGS, protect: true } })
+    .input(setPriorityInputSchema)
+    .output(setPriorityOutputSchema)
+    .mutation(({ ctx, input }) =>
+      priorityService.setPriority(ctx.auth.userId, input.threadId, input.level),
     ),
 
   star: protectedProcedure

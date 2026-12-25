@@ -27,10 +27,19 @@ vi.mock("@repo/services/clients/clerk", async (importOriginal) => ({
   }),
 }));
 
-import { setCorsairForTests, type CorsairGateway } from "@repo/services/clients/corsair";
-import { createFakeCalendar, createFakeMailbox, timedEvent } from "@repo/services/fake-corsair";
+import {
+  setApprovalsForTests,
+  setCorsairForTests,
+  type CorsairGateway,
+} from "@repo/services/clients/corsair";
+import {
+  createFakeApprovals,
+  createFakeCalendar,
+  createFakeMailbox,
+  timedEvent,
+} from "@repo/services/fake-corsair";
 import { RecordingQueue, setJobQueue } from "@repo/services/utils/jobs";
-import { connectedAccountsTable } from "@repo/database/schema";
+import { connectedAccountsTable, emailsTable } from "@repo/database/schema";
 import { composeService, gmailService } from "./services";
 import { createContextFromToken, serverRouter } from "./index";
 import { userService } from "./services";
@@ -72,6 +81,7 @@ beforeEach(async () => {
   await truncateAppTables(adminUrl);
   clerk.deleteClerkUser.mockClear();
   setCorsairForTests(null); // tests run without Corsair keys unless a test sets a fake
+  setApprovalsForTests(null);
 });
 
 describe("router security guards", () => {
@@ -613,6 +623,133 @@ describe("signed-in procedures", () => {
       expect(await asOther.ai.removeKey({ provider: "openai" })).toEqual({ removed: false });
       expect(await asMe.ai.removeKey({ provider: "openai" })).toEqual({ removed: true });
       expect((await asMe.ai.providers()).providers[0]?.key).toBeNull();
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it("assistant: preview, approve, priority, and nothing crosses to another person", async () => {
+    const me = await seedUser("user_me");
+    await seedUser("user_other");
+    const asMe = createCaller(createContextFromToken(signTestSessionToken({ sub: "user_me" })));
+    const asOther = createCaller(
+      createContextFromToken(signTestSessionToken({ sub: "user_other" })),
+    );
+    const approvals = createFakeApprovals();
+    const mailbox = createFakeMailbox({ owner: me.userId, approvals });
+    setCorsairForTests({
+      gmail: mailbox.gateway,
+      calendar: createFakeCalendar({ owner: me.userId, approvals }).gateway,
+      connectionStatus: vi.fn(async () => ({ gmail: "connected" as const })),
+      createConnectLink: vi.fn(),
+      disconnect: vi.fn(),
+      accountEmail: vi.fn(async () => "me@gmail.test"),
+      deliveryHandler: vi.fn(),
+    });
+    setApprovalsForTests(approvals.gateway);
+    const [account] = await systemDb
+      .insert(connectedAccountsTable)
+      .values({
+        userId: me.userId,
+        provider: "gmail",
+        status: "connected",
+        accountEmail: "me@gmail.test",
+        backfilledAt: new Date(),
+      })
+      .returning();
+    await systemDb.insert(emailsTable).values({
+      userId: me.userId,
+      connectedAccountId: account!.id,
+      externalId: "m_plan",
+      threadId: "t_plan",
+      fromEmail: "sam@example.com",
+      subject: "Plan",
+      labelIds: ["INBOX"],
+      receivedAt: new Date(),
+    });
+
+    // OpenAI, scripted: the key check, then two assistant steps.
+    const KEY = "sk-proj-routerkey0123456789LAST";
+    const steps = [
+      {
+        kind: "tool",
+        reply: "",
+        tool: "draft_email",
+        args_json: JSON.stringify({
+          to: ["sam@example.com"],
+          subject: "Agenda",
+          body: "1. Budget",
+        }),
+      },
+      { kind: "answer", reply: "Here's the email to check.", tool: null, args_json: null },
+    ];
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (input: RequestInfo | URL) =>
+        String(input).endsWith("/responses")
+          ? Response.json({
+            output: [
+              {
+                type: "message",
+                content: [{ type: "output_text", text: JSON.stringify(steps.shift()) }],
+              },
+            ],
+          })
+          : Response.json({ data: [] }),
+      ),
+    );
+    try {
+      // No AI yet: the person's message is kept and the reply says what to do.
+      const noAi = await asMe.ai.send({ text: "Email Sam the agenda" });
+      expect(noAi.messages.at(-1)?.content).toBe(
+        "Add your own AI key, or upgrade to Pro, to use the assistant.",
+      );
+
+      await asMe.ai.saveKey({ provider: "openai", key: KEY });
+      const out = await asMe.ai.send({ sessionId: noAi.sessionId, text: "Email Sam the agenda" });
+      const card = out.messages.find((m) => m.role === "action")!;
+      expect(card).toMatchObject({
+        actionStatus: "pending",
+        action: { kind: "email", to: ["sam@example.com"], subject: "Agenda", unfamiliar: [] },
+      });
+      expect(JSON.stringify(out)).not.toMatch(/draftId|permission/i);
+
+      // Someone else can't see or decide on it.
+      expect((await errorOf(asOther.ai.session({ id: out.sessionId }))).code).toBe("NOT_FOUND");
+      expect((await errorOf(asOther.ai.approveAction({ messageId: card.id }))).code).toBe(
+        "NOT_FOUND",
+      );
+      expect((await asOther.ai.sessions()).items).toEqual([]);
+
+      const approved = await asMe.ai.approveAction({ messageId: card.id });
+      expect(approved.message).toMatchObject({
+        actionStatus: "done",
+        content: "Sent to sam@example.com.",
+      });
+      const again = await errorOf(asMe.ai.approveAction({ messageId: card.id }));
+      expect([again.code, again.message]).toEqual(["CONFLICT", "This was already handled."]);
+      expect((await asMe.ai.recentActions()).items[0]?.summary).toMatch(/^Sent “Agenda”/);
+
+      // Too long a message says so plainly (as the formatter sends it over HTTP).
+      const long = await errorOf(asMe.ai.send({ text: "x".repeat(4_001) }));
+      expect(long.code).toBe("BAD_REQUEST");
+      const formatted = serverRouter._def._config.errorFormatter({
+        shape: { message: "raw", code: -32600, data: { code: "BAD_REQUEST", httpStatus: 400 } },
+        error: long,
+      } as never) as { message: string };
+      expect(formatted.message).toBe("That message is too long. Shorten it and try again.");
+
+      // Your own priority for a conversation, and only yours.
+      expect(await asMe.gmail.setPriority({ threadId: "t_plan", level: "urgent" })).toEqual({
+        level: "urgent",
+        count: 1,
+      });
+      expect(
+        (await errorOf(asOther.gmail.setPriority({ threadId: "t_plan", level: "low" }))).code,
+      ).toBe("NOT_FOUND");
+
+      expect(await asMe.ai.deleteSession({ id: out.sessionId })).toEqual({ deleted: true });
+      expect((await asMe.ai.sessions()).items).toEqual([]);
     } finally {
       vi.unstubAllGlobals();
     }

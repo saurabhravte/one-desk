@@ -203,7 +203,11 @@ describe("quick sync", () => {
     mailbox.add(msg("new", 5));
     const result = await gmail.sync(userId, NOW);
     expect(result).toMatchObject({ importStarted: true, sync: { importing: true } });
-    expect(queue.jobs.map((j) => j.name)).toEqual(["gmail-import"]);
+    // The import, then sorting the new mail by priority (T5.2), once per person.
+    expect(queue.jobs.map((j) => [j.name, j.options.singletonKey])).toEqual([
+      ["gmail-import", `gmail-import:${userId}`],
+      ["classify-mail", `classify-mail:${userId}`],
+    ]);
     expect(await row(userId, "new")).toBeTruthy();
   });
 });
