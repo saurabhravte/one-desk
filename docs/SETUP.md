@@ -173,6 +173,8 @@ Production: use a `ck_prod_…` key, leave `CORSAIR_DELIVERY_URL` empty and regi
 
 ## 7d. Signed in, but sent back to the sign-in page
 
+**First run `pnpm auth:check`.** It checks the root `.env` against your Clerk app (issuer, signing key, secret key, audience, your clock, WEB_URL), prints ✓ or ✗ for each, and says what to change. It never prints a key.
+
 The web signs you out only when Clerk itself has no session. If Clerk has one but the API refuses it, you stay signed in and see "You're signed in, but OneDesk's server didn't accept it…". The API terminal then prints `Session token rejected` with a `reason` and a `hint`:
 
 1. **Address.** Open the app at the address in `WEB_URL` in `apps/api/.env` (normally `http://localhost:3000`). If port 3000 was busy, Next starts on 3001 and every sign-in is refused: stop the other program on 3000, or set `WEB_URL` to the new address and restart the API. `localhost` and `127.0.0.1` both work in development.

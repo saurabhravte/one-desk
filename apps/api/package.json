@@ -8,7 +8,8 @@
     "build": "tsup",
     "lint": "eslint --max-warnings 0 src",
     "check-types": "tsc --noEmit",
-    "test": "vitest run"
+    "test": "vitest run",
+    "auth:check": "tsx ./src/check-auth.ts"
   },
   "devDependencies": {
     "@repo/eslint-config": "workspace:*",
