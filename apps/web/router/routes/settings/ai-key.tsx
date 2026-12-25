@@ -1,12 +1,11 @@
 import { createFileRoute } from "@tanstack/react-router";
-import { ComingSoon } from "~/components/app/coming-soon";
+import { RoutePending } from "~/components/app/route-states";
+import { AiKeyPage } from "~/components/settings/ai-key-page";
+import { aiProvidersOptions } from "~/hooks/api/ai";
 
+/** /app/settings/ai-key: your own OpenAI, Gemini or Claude key (T5.3). */
 export const Route = createFileRoute("/settings/ai-key")({
-  component: () => (
-    <ComingSoon
-      title="Your AI key"
-      phase={5}
-      description="Use your own OpenAI, Gemini or Claude key."
-    />
-  ),
+  loader: ({ context }) => context.queryClient.ensureQueryData(aiProvidersOptions(context.trpc)),
+  pendingComponent: RoutePending,
+  component: AiKeyPage,
 });

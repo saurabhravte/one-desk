@@ -428,6 +428,113 @@ const composeDefaults = {
   createLabel: async (input: { name: string }) => ({ id: "Label_9", name: input.name, unread: 0 }),
 };
 
+// ── ai keys ────────────────────────────────────────────────────────────────
+
+type AiProviders = RouterOutputs["ai"]["providers"];
+type AiProviderInfo = AiProviders["providers"][number];
+type AiProviderId = AiProviderInfo["id"];
+
+/** ai.providers as a Free person with no key sees it, unless changed per test. */
+export function fakeAiProviders(
+  keys: Partial<Record<AiProviderId, AiProviderInfo["key"]>> = {},
+  plan: "free" | "pro" = "free",
+): AiProviders {
+  const providers: AiProviderInfo[] = [
+    {
+      id: "openai",
+      displayName: "OpenAI",
+      consoleUrl: "https://platform.openai.com/api-keys",
+      keyPrefix: "sk-",
+      requiredPlan: "free",
+      locked: false,
+      models: [
+        { id: "gpt-6-luna", label: "GPT-6 Luna", tier: "standard" },
+        { id: "gpt-6-sol", label: "GPT-6 Sol", tier: "large" },
+      ],
+      key: keys.openai ?? null,
+    },
+    {
+      id: "gemini",
+      displayName: "Google Gemini",
+      consoleUrl: "https://aistudio.google.com/apikey",
+      keyPrefix: "AIza",
+      requiredPlan: "pro",
+      locked: plan !== "pro",
+      models: [
+        { id: "gemini-3.5-flash-lite", label: "Gemini 3.5 Flash-Lite", tier: "standard" },
+        { id: "gemini-3.8-flash", label: "Gemini 3.8 Flash", tier: "large" },
+      ],
+      key: keys.gemini ?? null,
+    },
+    {
+      id: "anthropic",
+      displayName: "Anthropic (Claude)",
+      consoleUrl: "https://console.anthropic.com/settings/keys",
+      keyPrefix: "sk-ant-",
+      requiredPlan: "pro",
+      locked: plan !== "pro",
+      models: [
+        { id: "claude-haiku-5-5", label: "Claude Haiku 5.5", tier: "standard" },
+        { id: "claude-sonnet-5-5", label: "Claude Sonnet 5.5", tier: "large" },
+      ],
+      key: keys.anthropic ?? null,
+    },
+  ];
+  const own = providers.find((p) => p.key);
+  return {
+    providers,
+    status: own
+      ? {
+        plan,
+        available: true,
+        source: "own",
+        provider: own.id,
+        model: own.key!.model,
+        reason: null,
+        chat: null,
+      }
+      : {
+        plan,
+        available: false,
+        source: null,
+        provider: null,
+        model: null,
+        reason: "add_key",
+        chat: null,
+      },
+  };
+}
+
+/** The fake server's AI keys: saving and removing change what ai.providers answers. */
+export const ai = { state: fakeAiProviders() };
+
+const aiDefaults = {
+  aiProviders: async (): Promise<AiProviders> => ai.state,
+  aiCheckKey: async () => ({ ok: true as const }),
+  aiSaveKey: async (input: { provider: AiProviderId; key: string }) => {
+    const p = ai.state.providers.find((x) => x.id === input.provider)!;
+    const info = {
+      last4: input.key.slice(-4),
+      model: p.models[0]!.id,
+      createdAt: "2026-12-25T06:00:00.000Z",
+      lastUsedAt: null,
+    };
+    ai.state = fakeAiProviders({ [input.provider]: info }, ai.state.status.plan);
+    return info;
+  },
+  aiRemoveKey: async (input: { provider: AiProviderId }) => {
+    const removed = ai.state.providers.some((p) => p.id === input.provider && p.key);
+    ai.state = fakeAiProviders({}, ai.state.status.plan);
+    return { removed };
+  },
+  aiSetModel: async (input: { provider: AiProviderId; model: string }) => {
+    const p = ai.state.providers.find((x) => x.id === input.provider)!;
+    const info = { ...p.key!, model: input.model };
+    ai.state = fakeAiProviders({ [input.provider]: info }, ai.state.status.plan);
+    return info;
+  },
+};
+
 export const api = {
   me: vi.fn(async () => ({
     sessionId: "sess_1",
@@ -510,6 +617,13 @@ export const api = {
   createEvent: vi.fn(calendarDefaults.createEvent),
   updateEvent: vi.fn(calendarDefaults.updateEvent),
   deleteEvent: vi.fn(calendarDefaults.deleteEvent),
+  aiProviders: vi.fn(aiDefaults.aiProviders),
+  aiCheckKey: vi.fn<(input: { provider: AiProviderId; key: string }) => Promise<{ ok: true }>>(
+    aiDefaults.aiCheckKey,
+  ),
+  aiSaveKey: vi.fn(aiDefaults.aiSaveKey),
+  aiRemoveKey: vi.fn(aiDefaults.aiRemoveKey),
+  aiSetModel: vi.fn(aiDefaults.aiSetModel),
 };
 
 function options(key: string, queryFn: () => Promise<unknown>) {
@@ -563,6 +677,7 @@ export const fakeTrpc = {
     preferences: procedure("calendar.preferences", () => api.calendarPreferences()),
   },
   integrations: { list: { queryOptions: options("integrations.list", () => api.integrations()) } },
+  ai: { providers: procedure("ai.providers", () => api.aiProviders()) },
 } as unknown as RouterContext["trpc"];
 
 export const fakeClient = {
@@ -613,6 +728,16 @@ export const fakeClient = {
     },
     deleteEvent: {
       mutate: (input: { id: string; timeZone?: string }) => api.deleteEvent(input),
+    },
+  },
+  ai: {
+    checkKey: {
+      mutate: (input: { provider: AiProviderId; key: string }) => api.aiCheckKey(input),
+    },
+    saveKey: { mutate: (input: { provider: AiProviderId; key: string }) => api.aiSaveKey(input) },
+    removeKey: { mutate: (input: { provider: AiProviderId }) => api.aiRemoveKey(input) },
+    setModel: {
+      mutate: (input: { provider: AiProviderId; model: string }) => api.aiSetModel(input),
     },
   },
   user: {
@@ -685,6 +810,15 @@ export function resetApi() {
     fn.mockReset();
     fn.mockImplementation(impl);
   }
+  for (const [name, impl] of Object.entries(aiDefaults)) {
+    const fn = api[name as keyof typeof aiDefaults] as unknown as {
+      mockReset: () => void;
+      mockImplementation: (f: unknown) => void;
+    };
+    fn.mockReset();
+    fn.mockImplementation(impl);
+  }
+  ai.state = fakeAiProviders();
   setCalendar([]);
   setMailbox([]);
 }

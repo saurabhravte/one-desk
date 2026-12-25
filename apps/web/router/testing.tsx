@@ -14,7 +14,9 @@ import { createAppRouter } from "./index";
 import { fakeTrpc } from "./test-api";
 
 export {
+  ai,
   api,
+  fakeAiProviders,
   fakeComposeState,
   fakeConversation,
   fakeIntegrations,
