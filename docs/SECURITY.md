@@ -59,6 +59,7 @@
 - Rotation: deploy new key as current, old into previous → `pnpm keys:rotate` job re-encrypts rows with `key_version < current` → remove old key.
 - Decrypt only at call time, in memory, inside `AiService`; plaintext never leaves the service, never goes to the client, never logged. API returns `{ provider, last4, createdAt, lastUsedAt }` only.
 - Remove key = hard delete row + history entry.
+- **As built (5A):** keys are checked with the provider (a `models` list call, 5 s) both on Check and again on Save, before anything is stored; the key travels only in a request header, never in a URL; errors from providers are mapped to fixed messages (the provider's own text, which can echo the key, is never logged or shown). `ai_keys` and `ai_usage` have owner-only RLS (FORCE); the catalog and plan limits are read-only for `app_user`. Checking and saving share the per-person "sensitive" limit. Daily caps are counted before the call in one statement, so they can't be raced.
 - Third-party OAuth tokens are stored **by Corsair** in `corsair_accounts` encrypted with `CORSAIR_KEK` (envelope: per-integration/per-account DEKs). `CORSAIR_KEK` is distinct from `ENCRYPTION_KEY`. Corsair 0.2 can also encrypt cached entity documents and event payloads (`encryptDataAtRest`); on (Q20, decided 2026-12-07).
 - Tests: round-trip, wrong AAD fails, tampered tag fails, rotation decrypts old version.
 

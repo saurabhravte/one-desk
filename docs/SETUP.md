@@ -116,7 +116,7 @@ If tests say **"wrong password"** or **"nothing is listening"**:
 | Clerk | Phase 1 (T1.18) | Application with Google + email/password; publishable/secret keys, JWT public key (PEM), issuer, webhook signing secret |
 | Corsair Hub | Phase 2 | Project with a `ck_dev_…` key and signing secret; a `ck_prod_…` key for production |
 | Google Cloud | Phase 8 (T8.1) | Pub/Sub topic + push subscription for Gmail realtime; OAuth app if Q22 = `byo` |
-| OpenAI (+ optional Gemini, Anthropic) | Phase 5 | App key for Pro users |
+| OpenAI (+ optional Gemini, Anthropic) | Phase 5 | Your own key for testing (§7c); optionally an app key for Pro users |
 | Razorpay | Phase 7 (T7.5b) | KYC-verified account with Subscriptions; test keys `rzp_test_…` |
 | ngrok | Phase 2 | Authtoken (`ngrok config add-authtoken …`); tunnels the Hub's deliveries to your API |
 
@@ -161,6 +161,13 @@ Without these keys OneDesk still runs; the Connect apps page says connecting isn
 Production: use a `ck_prod_…` key, leave `CORSAIR_DELIVERY_URL` empty and register `https://<your API domain>/api/corsair` as the delivery URL in the Hub dashboard.
 
 `pnpm install` says Corsair's install script was skipped. That's intended: it only downloads the tunnel program we don't use (`pnpm-workspace.yaml`, `allowBuilds`).
+
+### 7c. Your AI key and the built-in AI (Phase 5)
+
+1. Get an OpenAI key at https://platform.openai.com/api-keys (it starts with `sk-`).
+2. In OneDesk open **Settings → Your AI key** (`/app/settings/ai-key`), paste it, press **Check key** (it should say "Key works"), then **Save**. The page then shows `•••• ` and the last four characters, and "OneDesk is using your OpenAI key".
+3. Optional, for Pro people without their own key: put an app key in `apps/api/.env` as `OPENAI_API_KEY=sk-…` (and leave `AI_MODEL_DEFAULT=gpt-6-luna`), then restart the API. Until billing exists (Phase 7) you can make yourself Pro with `UPDATE users SET plan = 'pro' WHERE email = 'you@example.com';` in your database.
+4. Gemini and Claude keys need Pro; on Free their tabs show "Available on Pro".
 
 ## 8. Daily workflow
 

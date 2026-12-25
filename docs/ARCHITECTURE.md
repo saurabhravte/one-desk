@@ -295,12 +295,13 @@ Jobs are thin wrappers that call service methods with an explicit `userId`.
 ## 9. AI / agent flow
 
 ### 9.1 Providers and keys
-- `clients/openai.ts`, `clients/gemini.ts` behind one `LlmClient` interface (`chat`, `toolCall`, `embed`).
-- `clients/anthropic.ts` added (Anthropic BYOK, from the reference UI).
+- `clients/openai.ts`, `clients/gemini.ts`, `clients/anthropic.ts` behind one `LlmClient` interface in `clients/llm.ts` **(as built, 5A)**: `checkKey()` and `complete({ model, system, messages, maxTokens, json })`; plain `fetch`, no SDKs (D92). Tool calling and embeddings are added to the same interface in 5B/5C.
+- `AiService.run(userId, metric, fn)` is the only way other services call AI: it picks the key (below), counts app-key use first, runs `fn(client, model)`, and turns provider failures into plain messages (D93).
 - Key resolution **[DECIDED]**: (1) user's own key for the chosen provider (decrypted in memory for the call only; no daily limit) → (2) app OpenAI key **only if `plan='pro'`**, metered against `plan_limits` daily caps → (3) otherwise `AiUnavailableError` → UI shows "Add your AI key" / "Upgrade to Pro". Gemini and Claude BYO keys require Pro.
 - Providers are data, not code: `ai.providers` returns id, display name, key console URL, key prefix hint, plan requirement, allowed models (from `ai_provider_catalog` config table seeded by migration), so the Your AI key page renders entirely from the API.
 - "Check key": a minimal authenticated call per provider (OpenAI `models.list`, Gemini `models.list`, Anthropic `models.list`) with a 5 s timeout; the key is never stored until it passes.
-- Default chat model `AI_MODEL_DEFAULT=gpt-4o-mini`; Gemini default `AI_MODEL_GEMINI=gemini-2.5-flash-lite` (cheap tier; verify current ID in Phase 5). Allowed models are an allowlist in config, so no heavy models can be selected.
+- App model `AI_MODEL_DEFAULT=gpt-6-luna` (gpt-4o-mini shuts down 14 Jan 2027; D92). Own keys choose from the provider's allowlist in `ai_provider_catalog.models` (a standard and a larger model each); the app key never uses anything but `AI_MODEL_DEFAULT`.
+- Daily caps (as built, 5A): `plan_limits` (per plan: price, chats / classifications / embeddings per day) and `ai_usage` (user, local day, metric, count). Only app-key calls are counted; own keys have no cap.
 - Embeddings: `text-embedding-3-small` (1536 dims). Gemini users: `gemini-embedding-001` with `outputDimensionality: 1536`. The `embeddings.model` column records which model produced each vector; search only compares vectors from the same model.
 
 ### 9.2 Priority classification
@@ -323,7 +324,7 @@ sequenceDiagram
   participant U as User
   participant SPA as /app/ai
   participant AI as AiService.agentTurn
-  participant L as LLM (gpt-4o-mini)
+  participant L as LLM (own key or gpt-6-luna)
   participant T as Tool layer (tenant-scoped Corsair)
   participant DB as Postgres
   U->>SPA: "Invite friend@corsair.dev 9am next Thu + email him"
@@ -416,7 +417,10 @@ All app tables: `id uuid PK default gen_random_uuid()`, `created_at timestamptz 
 | `models/gmail.ts` | `email_priority` | email_id PK FK→emails CASCADE, user_id, level, reason, source, model, classified_at | idx (user_id, level); CHECK reason ≤ 500; RLS owner policy (built T3.1; filled by the assistant in Phase 5) |
 | `models/calendar.ts` | `calendar_events` | user_id, connected_account_id, external_id, calendar_id, title, description, location, start_at, end_at, all_day, timezone, attendees jsonb, organizer_email, meet_url, status, recurrence jsonb, etag; **as built (0011–0012):** also is_organizer, my_response (`calendar_response`), html_link, recurring_event_id; status enum `calendar_event_status` (confirmed, tentative: cancelled events are deleted) | UNIQUE (user_id, external_id); idx (user_id, start_at); CHECK end_at >= start_at; title/location ≤ 1024, description ≤ 8192; meet_url and html_link https only; owner-only RLS (FORCE) |
 | `models/search.ts` | `embeddings` | user_id, email_id FK NULL, event_id FK NULL, model, content_hash, embedding vector(1536) | CHECK exactly one of email_id/event_id; UNIQUE (user_id, email_id, model), UNIQUE (user_id, event_id, model); HNSW (embedding vector_cosine_ops); idx user_id |
-| `models/ai.ts` | `ai_keys` | user_id, provider, ciphertext bytea, iv bytea, auth_tag bytea, key_version smallint, last4, last_used_at | UNIQUE (user_id, provider) |
+| `models/ai.ts` | `ai_keys` | user_id, provider, ciphertext bytea, iv bytea, auth_tag bytea, key_version smallint, last4, last_used_at; **as built (0013–0014):** also model (chosen from the allowlist, null = standard) | UNIQUE (user_id, provider); CHECK iv 12 bytes, tag 16 bytes, last4 1–4, key_version ≥ 1; owner-only RLS (FORCE) |
+| `models/ai.ts` | `ai_provider_catalog` | provider PK (`ai_provider`: openai, gemini, anthropic), display_name, console_url, key_prefix, required_plan, models jsonb `[{id,label,tier}]`, enabled, sort_order | Seeded by 0014; app_user may only read |
+| `models/billing.ts` | `plan_limits` | plan PK, price_amount (paise), currency, razorpay_plan_id, ai_chat_per_day, ai_classify_per_day, ai_embed_per_day | Seeded free 0/0/0, pro ₹499 200/2,000/5,000 (D30); app_user may only read |
+| `models/billing.ts` | `ai_usage` | user_id, day (YYYY-MM-DD, person's zone), metric (`ai_metric`: chat, classify, embed), count | UNIQUE (user_id, day, metric); owner-only RLS; app_user can't delete |
 | `models/ai.ts` | `agent_sessions` | user_id, title, status, followup_count smallint, provider, model | CHECK followup_count 0–3; idx (user_id, updated_at DESC) |
 | `models/ai.ts` | `agent_messages` | session_id FK CASCADE, user_id, role, content, tool_name, tool_payload jsonb, pending_permission_token | idx (session_id, created_at) |
 | `models/history.ts` | `history_log` | user_id, action, source, summary, entity_type, entity_id, metadata jsonb (redacted), undoable bool, undo_payload jsonb, undone_at, agent_session_id FK SET NULL | idx (user_id, created_at DESC); idx (user_id, action, created_at DESC) |
@@ -605,9 +609,8 @@ sequenceDiagram
 | `CORSAIR_API_KEY` | api | Hub project key (`ck_dev_…` / `ck_prod_…`) |
 | `CORSAIR_SIGNING_SECRET` | api | Hub delivery signature |
 | `GOOGLE_PUBSUB_TOPIC` | api | Gmail watch topic (`projects/…/topics/…`) |
-| `OPENAI_API_KEY` | api | app default key |
-| `AI_MODEL_DEFAULT` | api | `gpt-4o-mini` |
-| `AI_MODEL_GEMINI` | api | cheap Gemini model ID |
+| `OPENAI_API_KEY` | api | app key, used for Pro only (optional; without it Pro needs an own key too) |
+| `AI_MODEL_DEFAULT` | api | `gpt-6-luna` (the app key's only model, D92) |
 | `AI_EMBEDDING_MODEL` | api | `text-embedding-3-small` |
 | `AI_MAX_FOLLOWUPS` | api | 2 or 3 (CHECK caps at 3) |
 | `ENCRYPTION_KEY` | api (services) | base64 32-byte AES-256-GCM key (current); `openssl rand -base64 32` |
