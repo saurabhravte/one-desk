@@ -24,6 +24,11 @@ export const notify = {
     return toast.error(message, { duration: UNDO_TOAST_MS });
   },
 
+  /** An error that stays until dismissed; the same `id` is shown once. */
+  stickyError(message: string, id: string): string {
+    return toast.error(message, { id, duration: Infinity });
+  },
+
   /** Message with an Undo button. `onUndo` runs at most once. */
   undo(
     message: string,

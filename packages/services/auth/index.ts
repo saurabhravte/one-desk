@@ -9,6 +9,8 @@ import {
   revokeClerkSession,
   verifyClerkSessionToken,
   type ClerkSessionSummary,
+  authorizedOrigins,
+  unverifiedAzp,
 } from "../clients/clerk";
 import { env } from "../env";
 import type HistoryService from "../history";
@@ -50,7 +52,7 @@ function toAuthSession(session: ClerkSessionSummary, currentSessionId: string): 
 }
 
 class AuthService {
-  constructor(private readonly history: HistoryService) {}
+  constructor(private readonly history: HistoryService) { }
 
   /**
    * Verifies a Clerk session token: shape, RS256 only, then Clerk's verifyToken
@@ -60,7 +62,23 @@ class AuthService {
    */
   async verify(token: string | undefined | null): Promise<VerifiedSession> {
     const fail = (reason: string): never => {
-      logger.debug("Session token rejected", { reason });
+      // Expired or missing tokens are routine (the web retries with a fresh one). Anything
+      // else usually means a setup problem, so say so where the person running OneDesk
+      // looks: the reason and a hint, never the token.
+      if (ROUTINE_REJECTIONS.has(reason)) {
+        logger.debug("Session token rejected", { reason });
+      } else {
+        logger.warn("Session token rejected", {
+          reason,
+          hint: rejectionHint(reason),
+          ...(reason === "token-invalid-authorized-parties" && token
+            ? {
+              tokenMadeFor: unverifiedAzp(token),
+              accepted: authorizedOrigins(env.WEB_URL, env.NODE_ENV),
+            }
+            : {}),
+        });
+      }
       throw new UnauthorizedError(`invalid session token: ${reason}`);
     };
     if (!token) return fail("missing");
@@ -113,6 +131,28 @@ class AuthService {
         entityId: sessionId,
       }),
     );
+  }
+}
+
+/** Rejections that happen in normal use and need no attention. */
+const ROUTINE_REJECTIONS = new Set(["missing", "token-expired"]);
+
+/** What to check, for rejections that point at the setup. */
+export function rejectionHint(reason: string): string {
+  switch (reason) {
+    case "token-invalid-authorized-parties":
+      return "The web app runs at a different address than WEB_URL in the API's .env (often a different port when 3000 was busy). Make them match and restart the API.";
+    case "token-not-active-yet":
+    case "token-iat-in-the-future":
+      return "This computer's clock is ahead of the real time. Turn on automatic time sync and sign in again.";
+    case "token-invalid-signature":
+    case "token-invalid":
+      return "CLERK_JWT_KEY in the API's .env doesn't belong to the Clerk app the web uses. Copy the JWT public key from the same Clerk app (SETUP §4).";
+    case "wrong-issuer":
+    case "token-invalid-issuer":
+      return "CLERK_ISSUER in the API's .env doesn't match the Clerk app the web uses (SETUP §4).";
+    default:
+      return "Check the Clerk settings in the API's .env against the web's (SETUP §4).";
   }
 }
 

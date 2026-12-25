@@ -3,11 +3,13 @@
  * with the same generic error; only a properly signed, current token from our
  * issuer and our web origin passes. No network: Clerk verifies against the PEM key.
  */
-import { describe, expect, it } from "vitest";
+import { logger } from "@repo/logger";
+import { describe, expect, it, vi } from "vitest";
+import { authorizedOrigins, unverifiedAzp } from "../clients/clerk";
 import HistoryService from "../history";
-import { signTestSessionToken } from "../testing";
+import { signTestSessionToken, TEST_WEB_URL } from "../testing";
 import { UnauthorizedError } from "../utils/errors";
-import AuthService from "./index";
+import AuthService, { rejectionHint } from "./index";
 
 const auth = new AuthService(new HistoryService());
 
@@ -100,5 +102,56 @@ describe("AuthService.verify", () => {
     expect(error.message).not.toContain(token);
     expect(error).toBeInstanceOf(UnauthorizedError);
     expect((error as UnauthorizedError).userMessage).not.toContain(token);
+  });
+});
+
+describe("explaining a rejected sign-in (login loop help)", () => {
+  it("accepts localhost and 127.0.0.1 for the same port in development only", () => {
+    expect(authorizedOrigins("http://localhost:3000", "development")).toEqual([
+      "http://localhost:3000",
+      "http://127.0.0.1:3000",
+    ]);
+    expect(authorizedOrigins("http://127.0.0.1:3000/", "test")).toEqual([
+      "http://127.0.0.1:3000",
+      "http://localhost:3000",
+    ]);
+    // Another port is still another app; production stays exact.
+    expect(authorizedOrigins("http://localhost:3000", "development")).not.toContain(
+      "http://localhost:3001",
+    );
+    expect(authorizedOrigins("https://app.onedesk.test", "production")).toEqual([
+      "https://app.onedesk.test",
+    ]);
+  });
+
+  it("says what to check, and logs the address a token was made for, never the token", async () => {
+    const warn = vi.spyOn(logger, "warn").mockImplementation(() => logger);
+    const token = signTestSessionToken({ azp: "http://localhost:3001" });
+    await rejects(token);
+    expect(warn).toHaveBeenCalledWith("Session token rejected", {
+      reason: "token-invalid-authorized-parties",
+      hint: rejectionHint("token-invalid-authorized-parties"),
+      tokenMadeFor: "http://localhost:3001",
+      accepted: authorizedOrigins(TEST_WEB_URL, "test"),
+    });
+    expect(JSON.stringify(warn.mock.calls)).not.toContain(token);
+    expect(rejectionHint("token-invalid-authorized-parties")).toMatch(/WEB_URL/);
+    expect(rejectionHint("token-not-active-yet")).toMatch(/clock/);
+    expect(rejectionHint("token-invalid-signature")).toMatch(/CLERK_JWT_KEY/);
+
+    // Routine rejections stay quiet.
+    warn.mockClear();
+    await rejects(signTestSessionToken({ expiresIn: -60 }));
+    await rejects(null);
+    expect(warn).not.toHaveBeenCalled();
+    warn.mockRestore();
+  });
+
+  it("reads a token's azp for the log without trusting it", () => {
+    expect(unverifiedAzp(signTestSessionToken({ azp: "http://localhost:3001/path" }))).toBe(
+      "http://localhost:3001",
+    );
+    expect(unverifiedAzp("not.a.token")).toBeNull();
+    expect(unverifiedAzp(signTestSessionToken({ azp: null }))).toBeNull();
   });
 });

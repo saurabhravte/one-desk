@@ -10,9 +10,10 @@ import { Toaster } from "~/components/ui/toaster";
 import { createTRPCClient, type ServerRouter } from "@repo/trpc/client";
 import { env } from "~/env.js";
 import { createQueryClient } from "~/lib/query-client";
-import { authRetryLink, type GetToken } from "~/trpc/auth-link";
+import { authRetryLink } from "~/trpc/auth-link";
 import { TRPCProvider } from "~/trpc/client";
 import { createTRPCHttpBatchClientClient } from "~/trpc/create-client";
+import { createSessionBridge } from "~/trpc/session-bridge";
 
 /** One stroke width everywhere; icons scale with text unless a size class is set (DESIGN §4). */
 const ICON_DEFAULTS = { strokeWidth: 1.6, width: "1.25em", height: "1.25em" } as const;
@@ -22,39 +23,22 @@ function currentPath(): string {
   return `${window.location.pathname}${window.location.search}`;
 }
 
-type ClerkSession = Pick<ReturnType<typeof useAuth>, "getToken" | "signOut">;
-
-/**
- * Holds Clerk's latest getToken/signOut for a tRPC client that is created once.
- * Updated in a layout effect, which runs before any child's data-fetching effect.
- */
-function createSessionBridge(initial: ClerkSession) {
-  let session = initial;
-  return {
-    set(next: ClerkSession) {
-      session = next;
-    },
-    getToken: ((options) => session.getToken(options)) satisfies GetToken,
-    endSession() {
-      const signIn = env.NEXT_PUBLIC_CLERK_SIGN_IN_URL;
-      void session.signOut({
-        redirectUrl: `${signIn}?redirect_url=${encodeURIComponent(currentPath())}`,
-      });
-    },
-  };
-}
-
 export const GlobalProviders: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const { getToken, signOut } = useAuth();
   // One cache per browser tab, with the defaults from ARCHITECTURE §6.
   const [queryClient] = useState(createQueryClient);
-  const [bridge] = useState(() => createSessionBridge({ getToken, signOut }));
+  const [bridge] = useState(() =>
+    createSessionBridge(
+      { getToken, signOut },
+      { signInUrl: env.NEXT_PUBLIC_CLERK_SIGN_IN_URL, currentPath },
+    ),
+  );
   useLayoutEffect(() => bridge.set({ getToken, signOut }), [bridge, getToken, signOut]);
 
   const [trpcClient] = useState(() =>
     createTRPCClient<ServerRouter>({
       links: [
-        authRetryLink({ onSessionEnded: () => bridge.endSession() }),
+        authRetryLink({ onSessionEnded: () => void bridge.endSession() }),
         createTRPCHttpBatchClientClient({ getToken: bridge.getToken }),
       ],
     }),

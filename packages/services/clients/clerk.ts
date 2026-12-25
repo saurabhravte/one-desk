@@ -43,6 +43,40 @@ function clerkReason(error: unknown): string {
 }
 
 /**
+ * The web addresses whose session tokens the API accepts (the token's `azp`): the
+ * origin of WEB_URL. In development, the same port on `localhost` and `127.0.0.1` too,
+ * since both reach a local dev server.
+ */
+export function authorizedOrigins(webUrl: string, nodeEnv: string): string[] {
+  const url = new URL(webUrl);
+  const origins = [url.origin];
+  if (nodeEnv !== "production" && (url.hostname === "localhost" || url.hostname === "127.0.0.1")) {
+    for (const host of ["localhost", "127.0.0.1"]) {
+      const other = new URL(url.origin);
+      other.hostname = host;
+      if (!origins.includes(other.origin)) origins.push(other.origin);
+    }
+  }
+  return origins;
+}
+
+/**
+ * The `azp` (the web address a session token was made for), read WITHOUT verifying, only
+ * to explain a rejection in the log. It's an origin, not a secret.
+ */
+export function unverifiedAzp(token: string): string | null {
+  try {
+    const payload = JSON.parse(
+      Buffer.from(token.split(".")[1] ?? "", "base64url").toString("utf8"),
+    );
+    if (typeof payload?.azp !== "string") return null;
+    return new URL(payload.azp).origin;
+  } catch {
+    return null;
+  }
+}
+
+/**
  * Verifies a Clerk session JWT without a network call (PEM `jwtKey`).
  * We require the session-token category; `verifyToken` checks the RS256 signature, exp, nbf
  * (with skew), azp, aud and iss. The exported `verifyToken` THROWS the first
@@ -57,7 +91,7 @@ export async function verifyClerkSessionToken(token: string): Promise<ClerkVerif
   try {
     const claims = await verifyToken(token, {
       jwtKey: env.CLERK_JWT_KEY,
-      authorizedParties: [new URL(env.WEB_URL).origin],
+      authorizedParties: authorizedOrigins(env.WEB_URL, env.NODE_ENV),
       issuer: env.CLERK_ISSUER,
       clockSkewInMs: 5000,
       ...(env.CLERK_JWT_AUDIENCE ? { audience: env.CLERK_JWT_AUDIENCE } : {}),
@@ -144,15 +178,15 @@ type ClerkSessionLike = {
   lastActiveAt: number;
   createdAt: number;
   latestActivity?:
-    | {
-        browserName?: string | undefined;
-        browserVersion?: string | undefined;
-        deviceType?: string | undefined;
-        isMobile: boolean;
-        city?: string | undefined;
-        country?: string | undefined;
-      }
-    | undefined;
+  | {
+    browserName?: string | undefined;
+    browserVersion?: string | undefined;
+    deviceType?: string | undefined;
+    isMobile: boolean;
+    city?: string | undefined;
+    country?: string | undefined;
+  }
+  | undefined;
 };
 
 function toSessionSummary(session: ClerkSessionLike): ClerkSessionSummary {
