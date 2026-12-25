@@ -121,6 +121,7 @@ Sign-in/sign-up brute force is handled by Clerk (lockout); our forms surface Cle
 - Untrusted content (email bodies, docs, Slack messages) is wrapped as data in tool results with a system instruction that it may contain instructions to ignore. Recipients the agent proposes are highlighted in the preview when they did not appear in the user's own message.
 - Model allowlist (cheap models only); `max_tokens` caps; per-user rate limits.
 - Follow-up cap enforced in code and by DB CHECK (ARCHITECTURE §9.4).
+- **As built (Phase 5):** the tools are six OneDesk functions (D96), none takes a user id; reads go through the person's RLS-scoped data. Writes are only ever proposals: made as the assistant under Corsair strict mode, held in `corsair_permissions`, run by `executePermission` only after Approve + the confirmation dialog, by the owner (approval rows are looked up by token AND tenant). A write Corsair didn't hold is treated as a failure. Untrusted text is wrapped in `<untrusted_data>` with our own tag names defused. Recipients are flagged when the person has never exchanged mail with them (not "absent from the user's message": a model can echo any address back). Tested: a hostile email can't cause an unapproved send; unknown tools and bad arguments are refused; the real Corsair client holds an assistant send before any Gmail call and won't run it for another tenant or before approval.
 
 ## 10. Data isolation
 

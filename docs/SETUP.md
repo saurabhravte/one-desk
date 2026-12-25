@@ -168,6 +168,8 @@ Production: use a `ck_prod_…` key, leave `CORSAIR_DELIVERY_URL` empty and regi
 2. In OneDesk open **Settings → Your AI key** (`/app/settings/ai-key`), paste it, press **Check key** (it should say "Key works"), then **Save**. The page then shows `•••• ` and the last four characters, and "OneDesk is using your OpenAI key".
 3. Optional, for Pro people without their own key: put an app key in `apps/api/.env` as `OPENAI_API_KEY=sk-…` (and leave `AI_MODEL_DEFAULT=gpt-6-luna`), then restart the API. Until billing exists (Phase 7) you can make yourself Pro with `UPDATE users SET plan = 'pro' WHERE email = 'you@example.com';` in your database.
 4. Gemini and Claude keys need Pro; on Free their tabs show "Available on Pro".
+5. With Gmail connected and the API's job runner on (`JOBS_ENABLED=true`), new mail gets a priority within seconds of the next sync; open a conversation and use the Priority menu to change it.
+6. Open **Assistant** and try "Invite <another address of yours> to a 30-minute call tomorrow at 10 and email them the agenda". Two previews appear and nothing is sent yet. Approve each (a confirmation asks first): the invitation (with a Meet link) and the email arrive. The assistant asks at most 2 questions in a row (`AI_MAX_FOLLOWUPS`, at most 3).
 
 ## 8. Daily workflow
 
