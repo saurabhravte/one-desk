@@ -171,6 +171,15 @@ Production: use a `ck_prod_…` key, leave `CORSAIR_DELIVERY_URL` empty and regi
 5. With Gmail connected and the API's job runner on (`JOBS_ENABLED=true`), new mail gets a priority within seconds of the next sync; open a conversation and use the Priority menu to change it.
 6. Open **Assistant** and try "Invite <another address of yours> to a 30-minute call tomorrow at 10 and email them the agenda". Two previews appear and nothing is sent yet. Approve each (a confirmation asks first): the invitation (with a Meet link) and the email arrive. The assistant asks at most 2 questions in a row (`AI_MAX_FOLLOWUPS`, at most 3).
 
+## 7d. Signed in, but sent back to the sign-in page
+
+The web signs you out only when Clerk itself has no session. If Clerk has one but the API refuses it, you stay signed in and see "You're signed in, but OneDesk's server didn't accept it…". The API terminal then prints `Session token rejected` with a `reason` and a `hint`:
+
+1. **Address.** Open the app at the address in `WEB_URL` in `apps/api/.env` (normally `http://localhost:3000`). If port 3000 was busy, Next starts on 3001 and every sign-in is refused: stop the other program on 3000, or set `WEB_URL` to the new address and restart the API. `localhost` and `127.0.0.1` both work in development.
+2. **Clock.** Windows: Settings → Time & language → Date & time → turn on "Set time automatically", then press "Sync now". Clerk's tokens live 60 seconds, so a clock a few seconds off is enough to break sign-in.
+3. **Keys.** `CLERK_JWT_KEY` and `CLERK_ISSUER` (API) and `NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY` / `CLERK_SECRET_KEY` (web) must all come from the same Clerk application (§4).
+4. After fixing, sign out (avatar menu → Log out), clear the site's cookies for `localhost` if needed, and sign in again.
+
 ## 8. Daily workflow
 
 ```bash
