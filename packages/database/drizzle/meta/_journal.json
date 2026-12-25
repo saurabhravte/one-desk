@@ -92,6 +92,20 @@
       "when": 1798116530069,
       "tag": "0012_calendar_security",
       "breakpoints": true
+    },
+    {
+      "idx": 13,
+      "version": "7",
+      "when": 1798176255732,
+      "tag": "0013_ai",
+      "breakpoints": true
+    },
+    {
+      "idx": 14,
+      "version": "7",
+      "when": 1798176256251,
+      "tag": "0014_ai_security",
+      "breakpoints": true
     }
   ]
 }

@@ -83,6 +83,15 @@ beforeEach(async () => {
       "INSERT INTO mail_uploads (user_id, filename, mime_type, size, data) VALUES ($1, 'a.txt', 'text/plain', 2, 'hi'::bytea)",
       [id],
     );
+    await system.query(
+      `INSERT INTO ai_keys (user_id, provider, ciphertext, iv, auth_tag, key_version, last4)
+       VALUES ($1, 'openai', '\\x00', decode(repeat('00', 12), 'hex'), decode(repeat('00', 16), 'hex'), 1, 'abcd')`,
+      [id],
+    );
+    await system.query(
+      "INSERT INTO ai_usage (user_id, day, metric, count) VALUES ($1, '2026-12-25', 'chat', 3)",
+      [id],
+    );
   }
 });
 
@@ -107,6 +116,8 @@ describe("row-level security", () => {
                 AND col.column_name = 'user_id'))
       ORDER BY 1`);
     expect(rows.map((r) => r.table)).toEqual([
+      "ai_keys",
+      "ai_usage",
       "calendar_events",
       "connected_accounts",
       "email_priority",
@@ -134,6 +145,8 @@ describe("row-level security", () => {
         "scheduled_actions",
         "mail_uploads",
         "calendar_events",
+        "ai_keys",
+        "ai_usage",
       ]) {
         const { rows } = await user.query(`SELECT DISTINCT user_id FROM ${table}`);
         expect(rows, table).toEqual([{ user_id: userA }]);
@@ -156,6 +169,8 @@ describe("row-level security", () => {
       "scheduled_actions",
       "mail_uploads",
       "calendar_events",
+      "ai_keys",
+      "ai_usage",
     ]) {
       const { rows } = await user.query(`SELECT 1 FROM ${table}`);
       expect(rows, table).toHaveLength(0);
@@ -327,6 +342,72 @@ describe("row-level security", () => {
     }
   });
 
+  it("never lets one person read, use or remove another's AI key, or reset their usage", async () => {
+    const seen = await asUser(user, userA, () =>
+      user.query("SELECT last4 FROM ai_keys WHERE user_id = $1", [userB]),
+    );
+    expect(seen.rows).toEqual([]);
+    const removed = await asUser(user, userA, () =>
+      user.query("DELETE FROM ai_keys WHERE user_id = $1", [userB]),
+    );
+    expect(removed.rowCount).toBe(0);
+    await expect(
+      asUser(user, userA, () => user.query("DELETE FROM ai_usage WHERE user_id = $1", [userA])),
+    ).rejects.toThrow(/permission denied/);
+    await expect(
+      asUser(user, userA, () =>
+        user.query(
+          `INSERT INTO ai_keys (user_id, provider, ciphertext, iv, auth_tag, key_version, last4)
+           VALUES ($1, 'gemini', '\\x00', decode(repeat('00', 12), 'hex'), decode(repeat('00', 16), 'hex'), 1, 'x')`,
+          [userB],
+        ),
+      ),
+    ).rejects.toThrow(/row-level security/);
+    const { rows } = await system.query(
+      "SELECT count(*)::int AS n FROM ai_keys WHERE user_id = $1",
+      [userB],
+    );
+    expect(rows[0].n).toBe(1);
+  });
+
+  it("lets everyone read the AI providers and plans, and nobody but the system change them", async () => {
+    const providers = await asUser(user, userA, () =>
+      user.query("SELECT provider, required_plan FROM ai_provider_catalog ORDER BY sort_order"),
+    );
+    expect(providers.rows).toEqual([
+      { provider: "openai", required_plan: "free" },
+      { provider: "gemini", required_plan: "pro" },
+      { provider: "anthropic", required_plan: "pro" },
+    ]);
+    const plans = await asUser(user, userA, () =>
+      user.query("SELECT plan, price_amount, ai_chat_per_day FROM plan_limits ORDER BY plan"),
+    );
+    expect(plans.rows).toEqual([
+      { plan: "free", price_amount: 0, ai_chat_per_day: 0 },
+      { plan: "pro", price_amount: 49900, ai_chat_per_day: 200 },
+    ]);
+    for (const sql of [
+      "UPDATE plan_limits SET ai_chat_per_day = 99999",
+      "UPDATE ai_provider_catalog SET required_plan = 'free'",
+      "DELETE FROM plan_limits",
+    ]) {
+      await expect(
+        asUser(user, userA, () => user.query(sql)),
+        sql,
+      ).rejects.toThrow(/permission denied/);
+    }
+  });
+
+  it("keeps a stored key's IV and tag the right size", async () => {
+    await expect(
+      system.query(
+        `INSERT INTO ai_keys (user_id, provider, ciphertext, iv, auth_tag, key_version, last4)
+         VALUES ($1, 'anthropic', '\\x00', '\\x00', decode(repeat('00', 16), 'hex'), 1, 'x')`,
+        [userA],
+      ),
+    ).rejects.toThrow(/ai_keys_iv_len/);
+  });
+
   it("keeps app_user away from system-only and Corsair tables", async () => {
     for (const table of ["webhook_events", "corsair_accounts", "corsair_permissions"]) {
       await expect(
@@ -371,6 +452,8 @@ describe("schema housekeeping", () => {
       "scheduled_actions",
       "mail_uploads",
       "calendar_events",
+      "ai_keys",
+      "ai_usage",
     ]) {
       const { rows } = await system.query(
         `SELECT count(*)::int AS n FROM ${table} WHERE user_id = $1`,

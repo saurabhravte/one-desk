@@ -22,3 +22,10 @@ export const timestamps = () => ({
 
 /** 32 random bytes, base64url: opaque, rotatable token (used for webhook URLs). */
 export const randomTokenDefault = sql`replace(replace(rtrim(encode(gen_random_bytes(32), 'base64'), '='), '+', '-'), '/', '_')`;
+
+/** Binary data (Postgres bytea) as a Node Buffer. */
+export const bytea = customType<{ data: Buffer; driverData: Buffer }>({
+  dataType() {
+    return "bytea";
+  },
+});

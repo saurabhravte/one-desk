@@ -8,3 +8,5 @@ export * from "./models/rate-limit";
 export * from "./models/integrations";
 export * from "./models/gmail";
 export * from "./models/calendar";
+export * from "./models/ai";
+export * from "./models/billing";

@@ -14,7 +14,7 @@ import {
   unique,
   uuid,
 } from "drizzle-orm/pg-core";
-import { idColumn, timestamps } from "../columns";
+import { bytea, idColumn, timestamps } from "../columns";
 import { connectedAccountsTable } from "./integrations";
 import { usersTable } from "./user";
 
@@ -115,11 +115,6 @@ export const emailPriorityTable = pgTable(
 );
 
 /** Raw bytes (attachments). */
-const bytea = customType<{ data: Buffer; driverData: Buffer }>({
-  dataType() {
-    return "bytea";
-  },
-});
 
 /** Largest single attachment, and largest total per message (see D85). */
 export const MAIL_UPLOAD_MAX_BYTES = 10 * 1024 * 1024;
