@@ -3,6 +3,14 @@
  * Routers and apps/api import from this file.
  */
 import AiService from "@repo/services/ai";
+import { AppClient } from "@repo/services/apps/shared";
+import DocsService from "@repo/services/docs";
+import DriveService from "@repo/services/drive";
+import GithubService from "@repo/services/github";
+import JiraService from "@repo/services/jira";
+import MeetService from "@repo/services/meet";
+import SheetsService from "@repo/services/sheets";
+import SlackService from "@repo/services/slack";
 import AgentService from "@repo/services/ai/agent";
 import PriorityService from "@repo/services/ai/priority";
 import AuthService from "@repo/services/auth";
@@ -25,11 +33,34 @@ export const composeService = new ComposeService(historyService, gmailService);
 export const calendarService = new CalendarService(historyService, integrationsService);
 export const aiService = new AiService(historyService);
 export const priorityService = new PriorityService(aiService, historyService);
+
+// Phase 6 apps: one shared client (connection checks, errors, History), one service each.
+const appClient = new AppClient(integrationsService, historyService);
+export const driveService = new DriveService(appClient);
+export const sheetsService = new SheetsService(appClient);
+export const docsService = new DocsService(appClient);
+export const meetService = new MeetService(appClient);
+export const slackService = new SlackService(appClient);
+export const githubService = new GithubService(appClient);
+export const jiraService = new JiraService(appClient);
+
 export const agentService = new AgentService(
   aiService,
   historyService,
   gmailService,
   composeService,
   calendarService,
+  {
+    apps: {
+      client: appClient,
+      drive: driveService,
+      sheets: sheetsService,
+      docs: docsService,
+      meet: meetService,
+      slack: slackService,
+      github: githubService,
+      jira: jiraService,
+    },
+  },
 );
 export const webhooksService = new WebhooksService(userService, historyService);

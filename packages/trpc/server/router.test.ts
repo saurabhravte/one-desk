@@ -29,11 +29,13 @@ vi.mock("@repo/services/clients/clerk", async (importOriginal) => ({
 
 import {
   setApprovalsForTests,
+  setAppsForTests,
   setCorsairForTests,
   type CorsairGateway,
 } from "@repo/services/clients/corsair";
 import {
   createFakeApprovals,
+  createFakeApps,
   createFakeCalendar,
   createFakeMailbox,
   timedEvent,
@@ -82,6 +84,7 @@ beforeEach(async () => {
   clerk.deleteClerkUser.mockClear();
   setCorsairForTests(null); // tests run without Corsair keys unless a test sets a fake
   setApprovalsForTests(null);
+  setAppsForTests(null);
 });
 
 describe("router security guards", () => {
@@ -276,9 +279,9 @@ describe("signed-in procedures", () => {
       code: "BAD_REQUEST",
       message: "That return address isn't allowed.",
     });
-    // Apps that can't be connected yet are refused by the input schema.
+    // An unknown app is refused by the input schema.
     expect(
-      (await errorOf(caller.integrations.createConnectLink({ provider: "slack" } as never))).code,
+      (await errorOf(caller.integrations.createConnectLink({ provider: "trello" } as never))).code,
     ).toBe("BAD_REQUEST");
     await expect(caller.integrations.finishConnect()).resolves.toMatchObject({
       returnTo: "http://localhost:3000/app/inbox",
@@ -287,6 +290,10 @@ describe("signed-in procedures", () => {
     });
     await expect(caller.integrations.disconnect({ provider: "gmail" })).resolves.toEqual({
       ok: true,
+    });
+    // Every app can be connected since Phase 6.
+    await expect(caller.integrations.createConnectLink({ provider: "slack" })).resolves.toEqual({
+      connectUrl: "https://hub.corsair.test/c/1",
     });
   });
 
@@ -753,6 +760,46 @@ describe("signed-in procedures", () => {
     } finally {
       vi.unstubAllGlobals();
     }
+  });
+
+  it("apps: reads and writes for the signed-in person only, once the app is connected", async () => {
+    const me = await seedUser("user_me");
+    await seedUser("user_other");
+    const asMe = createCaller(createContextFromToken(signTestSessionToken({ sub: "user_me" })));
+    const asOther = createCaller(
+      createContextFromToken(signTestSessionToken({ sub: "user_other" })),
+    );
+    const fake = createFakeApps({
+      "slack.channels.list": () => ({ ok: true, channels: [{ id: "C0123456", name: "general" }] }),
+      "slack.messages.post": () => ({ ok: true, ts: "1.2" }),
+      "github.issues.create": () => ({
+        number: 5,
+        htmlUrl: "https://github.com/acme/app/issues/5",
+      }),
+    });
+    setAppsForTests(fake.gateway);
+    await systemDb.insert(connectedAccountsTable).values([
+      { userId: me.userId, provider: "slack", status: "connected" },
+      { userId: me.userId, provider: "github", status: "connected" },
+    ]);
+
+    expect((await asMe.slack.channels()).items.map((c) => c.name)).toEqual(["general"]);
+    expect(await asMe.slack.post({ channel: "C0123456", text: "Hello" })).toEqual({ ts: "1.2" });
+    expect(await asMe.github.createIssue({ repo: "acme/app", title: "Bug" })).toMatchObject({
+      number: 5,
+    });
+    expect(fake.calls.every((c) => c.tenant === me.userId)).toBe(true);
+
+    const notConnected = await errorOf(asOther.slack.channels());
+    expect([notConnected.code, notConnected.message]).toEqual([
+      "PRECONDITION_FAILED",
+      "Connect Slack first.",
+    ]);
+    expect((await errorOf(asMe.jira.mine())).message).toBe("Connect Jira first.");
+    expect(fake.calls).toHaveLength(3);
+
+    const badRepo = await errorOf(asMe.github.createIssue({ repo: "not a repo", title: "x" }));
+    expect(badRepo.code).toBe("BAD_REQUEST");
   });
 
   it("user.syncTimeZone stores the browser zone and rejects nonsense", async () => {

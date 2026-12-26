@@ -8,6 +8,15 @@ import { gmailRouter } from "./routes/gmail/route";
 import { calendarRouter } from "./routes/calendar/route";
 import { integrationsRouter } from "./routes/integrations/route";
 import { aiRouter } from "./routes/ai/route";
+import {
+  docsRouter,
+  driveRouter,
+  githubRouter,
+  jiraRouter,
+  meetRouter,
+  sheetsRouter,
+  slackRouter,
+} from "./routes/apps/route";
 
 export const serverRouter = router({
   health: healthRouter,
@@ -18,6 +27,13 @@ export const serverRouter = router({
   gmail: gmailRouter,
   calendar: calendarRouter,
   ai: aiRouter,
+  drive: driveRouter,
+  sheets: sheetsRouter,
+  docs: docsRouter,
+  meet: meetRouter,
+  slack: slackRouter,
+  github: githubRouter,
+  jira: jiraRouter,
 });
 
 export { createContext, createContextFromToken, bearerToken } from "./context";
