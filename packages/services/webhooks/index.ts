@@ -1,11 +1,15 @@
 /**
  * WebhooksService: verify → idempotency row → dispatch to the owning module
  * (SECURITY §8). Only the HTTP shell lives in apps/api. Runs as app_system.
- * Clerk now; Corsair (T8.2) and Razorpay (T7.5b) join here.
+ * Clerk and Razorpay (T7.5b); Corsair joins in T8.2.
  */
 import { and, eq, sql, systemDb } from "@repo/database";
 import { webhookEventsTable } from "@repo/database/schema";
 import { logger } from "@repo/logger";
+import { createHash } from "node:crypto";
+import type BillingService from "../billing";
+import type { RazorpayEvent } from "../billing";
+import { razorpayConfig, verifyWebhookSignature } from "../clients/razorpay";
 import {
   toClerkUserProfile,
   verifyClerkWebhook,
@@ -32,7 +36,8 @@ class WebhooksService {
   constructor(
     private readonly users: UserService,
     private readonly history: HistoryService,
-  ) {}
+    private readonly billing?: BillingService,
+  ) { }
 
   /**
    * Records the event once. A duplicate of a processed/skipped event returns false;
@@ -100,6 +105,58 @@ class WebhooksService {
         error: redactString(String((error as Error).message ?? error)).slice(0, 500),
       });
       throw error; // 5xx → Svix retries; the failed row is re-claimed then
+    }
+  }
+
+  /**
+   * Razorpay (D22): HMAC of the RAW body with the webhook secret, then one row per
+   * `x-razorpay-event-id` (a hash of the body if the header is missing), then billing.
+   * Not set up on this server → "not-configured" (the route answers 503 so nothing is lost).
+   */
+  async handleRazorpay(
+    rawBody: Buffer,
+    headers: { signature: string | undefined; eventId: string | undefined },
+  ): Promise<WebhookOutcome> {
+    const config = razorpayConfig();
+    if (!config || !this.billing) return { status: "rejected", reason: "not-configured" };
+    if (!headers.signature || !verifyWebhookSignature(config, rawBody, headers.signature)) {
+      logger.warn("Razorpay webhook rejected", { reason: "invalid-signature" });
+      return { status: "rejected", reason: "invalid-signature" };
+    }
+    let event: RazorpayEvent;
+    try {
+      event = JSON.parse(rawBody.toString("utf8")) as RazorpayEvent;
+      if (typeof event.event !== "string") throw new Error("no event type");
+    } catch {
+      return { status: "rejected", reason: "invalid-body" };
+    }
+    const eventId =
+      headers.eventId && /^[A-Za-z0-9_.:-]{1,100}$/.test(headers.eventId)
+        ? headers.eventId
+        : `sha256:${createHash("sha256").update(rawBody).digest("hex")}`;
+    if (!(await this.claim("razorpay", eventId, event.event))) {
+      return { status: "skipped", reason: "duplicate", eventType: event.event };
+    }
+    if (!event.event.startsWith("subscription.")) {
+      // Payments arrive with subscription.charged (both entities); the rest isn't ours.
+      await this.finish("razorpay", eventId, { status: "skipped" });
+      return { status: "skipped", reason: "ignored-event", eventType: event.event };
+    }
+    try {
+      const userId = await this.billing.applyWebhook(event);
+      await this.finish("razorpay", eventId, {
+        status: userId ? "processed" : "skipped",
+        userId,
+      });
+      return userId
+        ? { status: "processed", eventType: event.event }
+        : { status: "skipped", reason: "ignored-event", eventType: event.event };
+    } catch (error) {
+      await this.finish("razorpay", eventId, {
+        status: "failed",
+        error: redactString(String((error as Error).message ?? error)).slice(0, 500),
+      });
+      throw error; // 5xx → Razorpay retries
     }
   }
 

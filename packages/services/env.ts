@@ -74,6 +74,13 @@ const envSchema = z
     AI_MODEL_DEFAULT: z.string().min(1).max(100).default("gpt-6-luna"),
     // Questions the assistant may ask before it has to act (D18: default 2, at most 3).
     AI_MAX_FOLLOWUPS: z.coerce.number().int().min(0).max(3).default(2),
+
+    // Billing (Phase 7, D22). All four or none; without them the billing page says
+    // upgrading isn't set up. Test keys (rzp_test_) in development.
+    RAZORPAY_KEY_ID: z.string().regex(/^rzp_(test|live)_[A-Za-z0-9]+$/).optional(),
+    RAZORPAY_KEY_SECRET: z.string().min(10).optional(),
+    RAZORPAY_WEBHOOK_SECRET: z.string().min(8).optional(),
+    RAZORPAY_PRO_PLAN_ID: z.string().regex(/^plan_[A-Za-z0-9]+$/).optional(),
   })
   .superRefine((e, ctx) => {
     const set = [e.CORSAIR_KEK, e.CORSAIR_API_KEY, e.CORSAIR_SIGNING_SECRET].filter(Boolean).length;
@@ -83,6 +90,27 @@ const envSchema = z
         path: ["CORSAIR_KEK"],
         message:
           "set CORSAIR_KEK, CORSAIR_API_KEY and CORSAIR_SIGNING_SECRET together, or none of them",
+      });
+    }
+    const billing = [
+      e.RAZORPAY_KEY_ID,
+      e.RAZORPAY_KEY_SECRET,
+      e.RAZORPAY_WEBHOOK_SECRET,
+      e.RAZORPAY_PRO_PLAN_ID,
+    ].filter(Boolean).length;
+    if (billing !== 0 && billing !== 4) {
+      ctx.addIssue({
+        code: "custom",
+        path: ["RAZORPAY_KEY_ID"],
+        message:
+          "set RAZORPAY_KEY_ID, RAZORPAY_KEY_SECRET, RAZORPAY_WEBHOOK_SECRET and RAZORPAY_PRO_PLAN_ID together, or none of them",
+      });
+    }
+    if (e.NODE_ENV === "production" && e.RAZORPAY_KEY_ID?.startsWith("rzp_test_")) {
+      ctx.addIssue({
+        code: "custom",
+        path: ["RAZORPAY_KEY_ID"],
+        message: "production needs a live Razorpay key (rzp_live_…)",
       });
     }
     if (e.CORSAIR_KEK && e.CORSAIR_KEK === e.ENCRYPTION_KEY) {

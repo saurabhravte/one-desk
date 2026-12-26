@@ -83,3 +83,13 @@ export type DashboardMail = z.infer<typeof dashboardMailSchema>;
 export type DashboardMeeting = z.infer<typeof dashboardMeetingSchema>;
 export type DashboardSummary = z.infer<typeof dashboardSummarySchema>;
 export type DashboardActivityDay = DashboardSummary["activity"]["days"][number];
+
+/** ⌘J overview (T7.5c, D26): the same groups as the dashboard, searchable on the server. */
+export const overviewInputSchema = z.object({ query: z.string().trim().max(100).default("") });
+export const overviewOutputSchema = z.object({
+  missedMail: z.array(dashboardMailSchema),
+  incoming: z.array(dashboardMailSchema),
+  upcoming: z.array(dashboardMeetingSchema),
+  missedMeetings: z.array(dashboardMeetingSchema),
+});
+export type Overview = z.infer<typeof overviewOutputSchema>;

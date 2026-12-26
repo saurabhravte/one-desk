@@ -15,6 +15,7 @@ import {
   lte,
   ne,
   or,
+  ilike,
   isNull,
   sql,
   type SQL,
@@ -47,6 +48,7 @@ import type {
   DashboardMail,
   DashboardMeeting,
   DashboardSummary,
+  Overview,
 } from "./model";
 
 const WEEK_MS = 7 * 24 * 60 * 60 * 1000;
@@ -313,6 +315,107 @@ export default class DashboardService {
       unread: counts.unread,
       urgent: counts.urgent,
     };
+  }
+
+  /**
+   * ⌘J overview (T7.5c): missed and incoming mail, upcoming (7 days) and missed meetings,
+   * narrowed by words in the subject, sender or meeting title. Words are matched as text
+   * (no search operators), case-insensitively.
+   */
+  async overview(userId: string, query: string, now: Date = new Date()): Promise<Overview> {
+    return withUserTx(userId, async (tx) => {
+      const [person] = await tx
+        .select({ lastSeenAt: usersTable.lastSeenAt })
+        .from(usersTable)
+        .where(eq(usersTable.id, userId));
+      if (!person) throw new NotFoundError("user");
+      const since = person.lastSeenAt ?? null;
+      const like = query ? `%${query.replace(/[\\%_]/g, (c) => `\\${c}`)}%` : null;
+      const m = emailsTable;
+      const mailText = like
+        ? or(ilike(m.subject, like), ilike(m.fromName, like), ilike(m.fromEmail, like))
+        : undefined;
+      const mailRows = (where: SQL | undefined) =>
+        tx
+          .select({
+            id: m.id,
+            threadId: m.threadId,
+            fromName: m.fromName,
+            fromEmail: m.fromEmail,
+            subject: m.subject,
+            receivedAt: m.receivedAt,
+            priority: emailPriorityTable.level,
+          })
+          .from(m)
+          .leftJoin(emailPriorityTable, eq(emailPriorityTable.emailId, m.id))
+          .where(
+            and(
+              eq(m.userId, userId),
+              eq(m.isArchived, false),
+              eq(m.isTrashed, false),
+              mailText,
+              where,
+            ),
+          )
+          .orderBy(desc(m.receivedAt))
+          .limit(8);
+      const e = calendarEventsTable;
+      const meetingText = like ? or(ilike(e.title, like), ilike(e.location, like)) : undefined;
+      const meetingRows = (where: SQL | undefined, newestFirst: boolean) =>
+        tx
+          .select({
+            id: e.id,
+            title: e.title,
+            startAt: e.startAt,
+            endAt: e.endAt,
+            meetUrl: e.meetUrl,
+          })
+          .from(e)
+          .where(
+            and(
+              eq(e.userId, userId),
+              eq(e.allDay, false),
+              or(isNull(e.myResponse), ne(e.myResponse, "declined")),
+              meetingText,
+              where,
+            ),
+          )
+          .orderBy(newestFirst ? desc(e.startAt) : asc(e.startAt))
+          .limit(8);
+      const [missedMail, incoming, upcoming, missedMeetings] = await Promise.all([
+        since ? mailRows(gt(m.receivedAt, since)) : Promise.resolve([]),
+        mailRows(since ? lte(m.receivedAt, since) : undefined),
+        meetingRows(and(gt(e.endAt, now), lt(e.startAt, new Date(now.getTime() + WEEK_MS))), false),
+        since ? meetingRows(and(gt(e.endAt, since), lte(e.endAt, now)), true) : Promise.resolve([]),
+      ]);
+      const toMail = (r: (typeof incoming)[number]): DashboardMail[] =>
+        r.fromEmail.includes("@")
+          ? [
+            {
+              id: r.id,
+              threadId: r.threadId,
+              fromName: r.fromName || null,
+              fromEmail: r.fromEmail,
+              subject: r.subject,
+              receivedAt: r.receivedAt.toISOString(),
+              priority: r.priority ?? "normal",
+            },
+          ]
+          : [];
+      const toMeeting = (r: (typeof upcoming)[number]): DashboardMeeting => ({
+        id: r.id,
+        title: r.title,
+        startAt: r.startAt.toISOString(),
+        endAt: r.endAt.toISOString(),
+        meetUrl: r.meetUrl,
+      });
+      return {
+        missedMail: missedMail.flatMap(toMail),
+        incoming: incoming.flatMap(toMail),
+        upcoming: upcoming.map(toMeeting),
+        missedMeetings: missedMeetings.map(toMeeting),
+      };
+    });
   }
 
   /**
