@@ -307,7 +307,7 @@ export default class CalendarService {
         entityId: row.id,
         metadata: { guests: invited, meet: fields.meet },
         undoable: true,
-        undoPayload: { eventId: row.id },
+        undoPayload: { eventId: row.id, inverse: "deleteEvent" },
         ...(by.source === "ai" ? { agentSessionId: by.agentSessionId } : {}),
       });
       return { event: summary(row), invited };

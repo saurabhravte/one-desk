@@ -158,7 +158,14 @@ class UserService {
       tx
         .update(userSettingsTable)
         .set({ timezone: timeZone })
-        .where(and(eq(userSettingsTable.userId, userId), ne(userSettingsTable.timezone, timeZone)))
+        .where(
+          and(
+            eq(userSettingsTable.userId, userId),
+            ne(userSettingsTable.timezone, timeZone),
+            // A zone chosen in Settings wins over the browser's (D64).
+            eq(userSettingsTable.timezoneAuto, true),
+          ),
+        )
         .returning({ timezone: userSettingsTable.timezone }),
     );
     return { timeZone, changed: updated.length > 0 };

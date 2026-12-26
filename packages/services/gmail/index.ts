@@ -11,6 +11,7 @@ import { connectedAccountsTable, emailPriorityTable, emailsTable } from "@repo/d
 import { logger } from "@repo/logger";
 import { getCorsair, type CorsairGateway, type GmailApiMessage } from "../clients/corsair";
 import type HistoryService from "../history";
+import type { UndoPlan } from "../history/model";
 import type IntegrationsService from "../integrations";
 import { withUserTx } from "../utils/db-context";
 import {
@@ -331,7 +332,7 @@ export default class GmailService {
     return this.relabel(userId, threadIds, {
       gmail: { add: [], remove: ["INBOX"] },
       only: (r) => r.labelIds.includes("INBOX"),
-      history: { action: "email_archived", verb: "Archived" },
+      history: { action: "email_archived", verb: "Archived", inverse: "unarchive" },
     });
   }
 
@@ -339,7 +340,7 @@ export default class GmailService {
     return this.relabel(userId, threadIds, {
       gmail: { add: ["INBOX"], remove: [] },
       only: (r) => !r.isTrashed && !r.labelIds.includes("INBOX") && !isSentOnly(r),
-      history: { action: "email_unarchived", verb: "Moved back to the inbox" },
+      history: { action: "email_unarchived", verb: "Moved back to the inbox", inverse: "archive" },
     });
   }
 
@@ -351,7 +352,11 @@ export default class GmailService {
       newestOnly: !read,
       history: auto
         ? null
-        : { action: "email_read_changed", verb: read ? "Marked as read" : "Marked as unread" },
+        : {
+          action: "email_read_changed",
+          verb: read ? "Marked as read" : "Marked as unread",
+          inverse: read ? "markUnread" : "markRead",
+        },
     });
   }
 
@@ -364,6 +369,7 @@ export default class GmailService {
         action: starred ? "email_labeled" : "email_unlabeled",
         verb: starred ? "Starred" : "Removed the star from",
         label: "STARRED",
+        inverse: starred ? "unstar" : "star",
       },
     });
   }
@@ -379,6 +385,7 @@ export default class GmailService {
         action: on ? "email_labeled" : "email_unlabeled",
         verb: on ? "Labelled" : "Removed a label from",
         label: labelId,
+        inverse: on ? "labelOff" : "labelOn",
       },
     });
   }
@@ -628,7 +635,13 @@ export default class GmailService {
       gmail: { add: string[]; remove: string[] };
       only?: ((row: EmailRow) => boolean) | undefined;
       newestOnly?: boolean;
-      history: { action: HistoryAction; verb: string; label?: string } | null;
+      history: {
+        action: HistoryAction;
+        verb: string;
+        label?: string;
+        /** What History's Undo runs (history/undo.ts). */
+        inverse: MailInverse;
+      } | null;
     },
   ): Promise<{ count: number }> {
     const { gateway } = await this.requireGmail(userId);
@@ -678,7 +691,13 @@ export default class GmailService {
             ...(plan.history.label ? { label: plan.history.label } : {}),
           },
           undoable: true,
-          undoPayload: { threadIds: [...threads] },
+          undoPayload: {
+            threadIds: [...threads],
+            inverse: plan.history.inverse,
+            ...(plan.history.inverse === "labelOn" || plan.history.inverse === "labelOff"
+              ? { labelId: plan.history.label }
+              : {}),
+          },
         });
       }
     });
@@ -728,7 +747,7 @@ export default class GmailService {
         ...(threads.length === 1 ? { entityId: threads[0]! } : {}),
         metadata: { threads: threads.length },
         undoable: true,
-        undoPayload: { threadIds: threads },
+        undoPayload: { threadIds: threads, inverse: toTrash ? "restore" : "trash" },
       });
     });
     return { count: threads.length };
@@ -736,6 +755,7 @@ export default class GmailService {
 }
 
 type HistoryAction = Parameters<HistoryService["log"]>[2]["action"];
+type MailInverse = Extract<UndoPlan, { threadIds: string[] }>["inverse"];
 
 /** New mail gets sorted by priority in the background (T5.2); one job per person at a time. */
 async function queueSorting(userId: string): Promise<void> {
