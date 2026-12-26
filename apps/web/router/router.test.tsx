@@ -34,7 +34,7 @@ describe("deep links under /app", () => {
     ["/app/requests", "Feature requests"],
     ["/app/search", "Search"],
     ["/app/settings/ai-key", "Your AI key"],
-    ["/app/settings/billing", "Billing"],
+    ["/app/settings/billing", "Plan and billing"],
   ])("%s shows %s", async (path, heading) => {
     await at(path);
     expect(await screen.findByRole("heading", { level: 1, name: heading })).toBeTruthy();

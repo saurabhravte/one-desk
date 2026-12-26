@@ -1,12 +1,5 @@
 import { createFileRoute } from "@tanstack/react-router";
-import { ComingSoon } from "~/components/app/coming-soon";
+import { RequestsPage } from "~/components/requests/requests-page";
 
-export const Route = createFileRoute("/requests")({
-  component: () => (
-    <ComingSoon
-      title="Feature requests"
-      phase={7}
-      description="Suggest and vote on what we build next."
-    />
-  ),
-});
+/** /app/requests (T7.3, T7.4). */
+export const Route = createFileRoute("/requests")({ component: RequestsPage });
