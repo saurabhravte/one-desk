@@ -11,6 +11,9 @@ type PromiseMessages<T> = {
   error: string | ((error: unknown) => string);
 };
 
+/** The newest Undo toast still on screen (the `z` key runs it, DESIGN §9). */
+let lastUndo: { run: () => void | Promise<void>; toastId: string; until: number } | null = null;
+
 /**
  * The only way the app shows notifications (RULES §7). Never import `sonner`
  * or call `react-hot-toast` directly from components.
@@ -41,7 +44,8 @@ export const notify = {
       used = true;
       return onUndo();
     };
-    return toast(
+    const duration = options.durationMs ?? UNDO_TOAST_MS;
+    const toastId = toast(
       (t) =>
         createElement(UndoToastContent, {
           t,
@@ -49,10 +53,20 @@ export const notify = {
           onUndo: runOnce,
           undoLabel: options.undoLabel ?? "Undo",
         }),
-      {
-        duration: options.durationMs ?? UNDO_TOAST_MS,
-      },
+      { duration },
     );
+    lastUndo = { run: runOnce, toastId, until: Date.now() + duration };
+    return toastId;
+  },
+
+  /** Runs the newest Undo that is still showing. Returns false when there is none. */
+  undoLast(): boolean {
+    const last = lastUndo;
+    lastUndo = null;
+    if (!last || Date.now() > last.until) return false;
+    toast.dismiss(last.toastId);
+    void last.run();
+    return true;
   },
 
   promise<T>(promise: Promise<T>, messages: PromiseMessages<T>): Promise<T> {

@@ -1,7 +1,8 @@
 "use client";
 
 import { Link } from "@tanstack/react-router";
-import { EditPencil, Search } from "iconoir-react";
+import { EditPencil, Search, ViewColumns3 } from "iconoir-react";
+import { useShortcuts } from "~/components/shortcuts/shortcuts-provider";
 import { Button } from "~/components/ui/button";
 import { SidebarInset, SidebarProvider, SidebarTrigger } from "~/components/ui/sidebar";
 import { ReconnectBanner } from "~/components/integrations/reconnect-banner";
@@ -12,6 +13,7 @@ import { AppSidebar } from "./app-sidebar";
  * Search and Write everywhere) and the page in <main id="main">.
  */
 export function AppLayout({ children }: { children: React.ReactNode }) {
+  const shortcuts = useShortcuts();
   return (
     <SidebarProvider>
       <a
@@ -25,6 +27,15 @@ export function AppLayout({ children }: { children: React.ReactNode }) {
         <header className="bg-background/80 sticky top-0 z-10 flex h-14 items-center gap-2 px-4 backdrop-blur sm:px-6">
           <SidebarTrigger className="md:hidden" />
           <div className="ml-auto flex items-center gap-2">
+            <Button
+              variant="ghost"
+              size="sm"
+              aria-label="Quick overview (Ctrl or Command J)"
+              onClick={() => shortcuts.open("overview")}
+            >
+              <ViewColumns3 aria-hidden />
+              <span className="hidden sm:inline">Overview</span>
+            </Button>
             <Button asChild variant="ghost" size="sm">
               <Link to="/search">
                 <Search aria-hidden />

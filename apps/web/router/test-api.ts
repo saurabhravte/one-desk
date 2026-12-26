@@ -706,6 +706,160 @@ const appsDefaults = {
   jiraTransition: async (): Promise<Out["jira"]["transition"]> => ({ ok: true as const }),
 };
 
+// ── Phase 7: history, settings, requests, billing, overview ───────────────────
+
+type HistoryOut = Out["history"]["list"]["items"][number];
+let historySeq = 0;
+export function fakeHistoryItem(overrides: Partial<HistoryOut> = {}): HistoryOut {
+  historySeq += 1;
+  return {
+    id: `8f1d6c2e-0000-4000-8000-${String(900 + historySeq).padStart(12, "0")}`,
+    action: "email_archived",
+    category: "mail",
+    source: "user",
+    summary: "Archived 2 conversations",
+    createdAt: new Date(Date.UTC(2026, 11, 25, 9, 0, historySeq)).toISOString(),
+    details: [{ label: "Conversations", value: "2" }],
+    canUndo: true,
+    undoWarning: null,
+    undoneAt: null,
+    agentSessionId: null,
+    ...overrides,
+  };
+}
+
+export const phase7 = {
+  history: [] as HistoryOut[],
+  settings: {
+    theme: "system",
+    defaultCalendarView: "week",
+    weekStartsOn: 1,
+    timeZone: "Asia/Kolkata",
+    timeZoneAuto: true,
+    undoSendSeconds: 10,
+    shortcutsEnabled: true,
+  } as Out["settings"]["get"],
+  requests: [] as Out["featureRequests"]["list"]["items"],
+  billing: null as Out["billing"]["overview"] | null,
+};
+
+export function fakeBilling(overrides: Partial<Out["billing"]["overview"]> = {}) {
+  return {
+    plan: "free",
+    configured: true,
+    plans: [
+      {
+        plan: "free",
+        price: 0,
+        currency: "INR",
+        aiChatPerDay: 0,
+        aiClassifyPerDay: 0,
+        aiEmbedPerDay: 0,
+      },
+      {
+        plan: "pro",
+        price: 49900,
+        currency: "INR",
+        aiChatPerDay: 200,
+        aiClassifyPerDay: 2000,
+        aiEmbedPerDay: 5000,
+      },
+    ],
+    usageToday: { chat: 0, classify: 0, embed: 0 },
+    subscription: null,
+    payments: [],
+    ...overrides,
+  } as Out["billing"]["overview"];
+}
+
+const phase7Defaults = {
+  historyList: async (input: RouterInputs["history"]["list"]): Promise<Out["history"]["list"]> => {
+    const items = phase7.history.filter(
+      (h) =>
+        (!input.categories?.length || input.categories.includes(h.category)) &&
+        (!input.source || h.source === input.source),
+    );
+    return { items, nextCursor: null };
+  },
+  historyStats: async (): Promise<Out["history"]["stats"]> => ({
+    timeZone: "Asia/Kolkata",
+    days: [
+      { date: "2026-12-24", mail: 0, calendar: 0, assistant: 0, apps: 0, account: 0 },
+      { date: "2026-12-25", mail: 3, calendar: 1, assistant: 2, apps: 0, account: 0 },
+    ],
+    totals: { you: 4, assistant: 2 },
+  }),
+  historyUndo: async (input: { id: string }): Promise<Out["history"]["undo"]> => {
+    const item = phase7.history.find((h) => h.id === input.id);
+    if (item) {
+      item.undoneAt = new Date().toISOString();
+      item.canUndo = false;
+    }
+    return { message: `Undone: ${item?.summary ?? ""}` };
+  },
+  settingsGet: async (): Promise<Out["settings"]["get"]> => ({ ...phase7.settings }),
+  settingsUpdate: async (
+    input: RouterInputs["settings"]["update"],
+  ): Promise<Out["settings"]["get"]> => {
+    phase7.settings = { ...phase7.settings, ...input } as Out["settings"]["get"];
+    return { ...phase7.settings };
+  },
+  requestsList: async (): Promise<Out["featureRequests"]["list"]> => ({
+    items: phase7.requests.map((r) => ({ ...r })),
+    hasMore: false,
+  }),
+  requestsCreate: async (
+    input: RouterInputs["featureRequests"]["create"],
+  ): Promise<Out["featureRequests"]["create"]> => {
+    const saved = {
+      id: `8f1d6c2e-0000-4000-8000-${String(700 + phase7.requests.length).padStart(12, "0")}`,
+      title: input.title,
+      details: input.details ?? "",
+      type: input.type ?? "feature",
+      status: "open" as const,
+      votes: 0,
+      author: "You",
+      mine: true,
+      voted: false,
+      createdAt: new Date().toISOString(),
+    };
+    phase7.requests.unshift(saved);
+    return saved;
+  },
+  requestsVote: async (input: { id: string; on: boolean }) => {
+    const r = phase7.requests.find((x) => x.id === input.id)!;
+    if (r.voted !== input.on) r.votes += input.on ? 1 : -1;
+    r.voted = input.on;
+    return { votes: r.votes, voted: r.voted };
+  },
+  requestsSetStatus: async (input: RouterInputs["featureRequests"]["setStatus"]) => {
+    const r = phase7.requests.find((x) => x.id === input.id);
+    if (r) r.status = input.status;
+    return { ok: true as const };
+  },
+  billingOverview: async (): Promise<Out["billing"]["overview"]> => phase7.billing ?? fakeBilling(),
+  billingStart: async (): Promise<Out["billing"]["startCheckout"]> => ({
+    subscriptionId: "sub_TEST1",
+    keyId: "rzp_test_ABC123",
+    name: "OneDesk",
+    description: "OneDesk Pro, monthly",
+    prefill: { email: "priya@example.com", name: "Priya Shah" },
+  }),
+  billingConfirm: async (): Promise<Out["billing"]["confirmCheckout"]> => ({
+    status: "activating",
+  }),
+  billingCancel: async (): Promise<Out["billing"]["cancel"]> => ({
+    currentPeriodEnd: "2027-01-25T00:00:00.000Z",
+  }),
+  dashboardOverview: async (): Promise<Out["dashboard"]["overview"]> => ({
+    missedMail: [],
+    incoming: [],
+    upcoming: [],
+    missedMeetings: [],
+  }),
+  deleteAccount: async () => ({ ok: true as const }),
+};
+
 /** The fake server's conversations. */
 export const assistant = {
   sessions: new Map<string, AgentSessionOut>(),
@@ -937,6 +1091,31 @@ export const api = {
   jiraCreate: vi.fn<
     (input: RouterInputs["jira"]["create"]) => ReturnType<typeof appsDefaults.jiraCreate>
   >(appsDefaults.jiraCreate),
+  historyList: vi.fn(phase7Defaults.historyList),
+  historyStats: vi.fn(phase7Defaults.historyStats),
+  historyUndo: vi.fn(phase7Defaults.historyUndo),
+  settingsGet: vi.fn(phase7Defaults.settingsGet),
+  settingsUpdate: vi.fn(phase7Defaults.settingsUpdate),
+  requestsList: vi.fn(phase7Defaults.requestsList),
+  requestsCreate: vi.fn(phase7Defaults.requestsCreate),
+  requestsVote: vi.fn(phase7Defaults.requestsVote),
+  requestsSetStatus: vi.fn(phase7Defaults.requestsSetStatus),
+  billingOverview: vi.fn(phase7Defaults.billingOverview),
+  billingStart: vi.fn(phase7Defaults.billingStart),
+  billingConfirm: vi.fn<
+    (
+      input: RouterInputs["billing"]["confirmCheckout"],
+    ) => ReturnType<typeof phase7Defaults.billingConfirm>
+  >(phase7Defaults.billingConfirm),
+  billingCancel: vi.fn(phase7Defaults.billingCancel),
+  dashboardOverview: vi.fn<
+    (
+      input: RouterInputs["dashboard"]["overview"],
+    ) => ReturnType<typeof phase7Defaults.dashboardOverview>
+  >(phase7Defaults.dashboardOverview),
+  deleteAccount: vi.fn<
+    (input: { confirmation: string }) => ReturnType<typeof phase7Defaults.deleteAccount>
+  >(phase7Defaults.deleteAccount),
   jiraTransition: vi.fn<
     (input: RouterInputs["jira"]["transition"]) => ReturnType<typeof appsDefaults.jiraTransition>
   >(appsDefaults.jiraTransition),
@@ -978,6 +1157,7 @@ export const fakeTrpc = {
       queryOptions: options("dashboard.summary", () => api.summary()),
       pathFilter: () => ({ queryKey: ["dashboard.summary"] }),
     },
+    overview: procedure("dashboard.overview", api.dashboardOverview),
   },
   gmail: {
     list: procedure("gmail.list", (input: { view?: MailView }) => api.gmailList(input)),
@@ -999,6 +1179,13 @@ export const fakeTrpc = {
     session: procedure("ai.session", (input: { id: string }) => api.aiSession(input)),
     recentActions: procedure("ai.recentActions", () => api.aiRecentActions()),
   },
+  history: {
+    list: procedure("history.list", api.historyList),
+    stats: procedure("history.stats", () => api.historyStats()),
+  },
+  settings: { get: procedure("settings.get", () => api.settingsGet()) },
+  featureRequests: { list: procedure("featureRequests.list", () => api.requestsList()) },
+  billing: { overview: procedure("billing.overview", () => api.billingOverview()) },
   drive: { list: procedure("drive.list", api.driveList) },
   sheets: {
     list: procedure("sheets.list", () => api.sheetsList()),
@@ -1091,6 +1278,26 @@ export const fakeClient = {
     editAction: { mutate: (input: Parameters<typeof api.aiEdit>[0]) => api.aiEdit(input) },
     deleteSession: { mutate: (input: { id: string }) => api.aiDeleteSession(input) },
   },
+  history: { undo: { mutate: (input: { id: string }) => api.historyUndo(input) } },
+  settings: {
+    update: { mutate: (input: RouterInputs["settings"]["update"]) => api.settingsUpdate(input) },
+  },
+  featureRequests: {
+    create: {
+      mutate: (input: RouterInputs["featureRequests"]["create"]) => api.requestsCreate(input),
+    },
+    vote: { mutate: (input: { id: string; on: boolean }) => api.requestsVote(input) },
+    setStatus: {
+      mutate: (input: RouterInputs["featureRequests"]["setStatus"]) => api.requestsSetStatus(input),
+    },
+  },
+  billing: {
+    startCheckout: { mutate: () => api.billingStart() },
+    confirmCheckout: {
+      mutate: (input: RouterInputs["billing"]["confirmCheckout"]) => api.billingConfirm(input),
+    },
+    cancel: { mutate: () => api.billingCancel() },
+  },
   drive: { list: { query: (input: RouterInputs["drive"]["list"]) => api.driveList(input) } },
   sheets: {
     appendRow: { mutate: (input: RouterInputs["sheets"]["appendRow"]) => api.sheetsAppend(input) },
@@ -1113,6 +1320,7 @@ export const fakeClient = {
     dismissChecklist: { mutate: () => api.dismissChecklist() },
     touch: { mutate: () => api.touch() },
     syncTimeZone: { mutate: (input: { timeZone: string }) => api.syncTimeZone(input) },
+    deleteAccount: { mutate: (input: { confirmation: string }) => api.deleteAccount(input) },
   },
 };
 
@@ -1196,6 +1404,26 @@ export function resetApi() {
     fn.mockReset();
     fn.mockImplementation(impl);
   }
+  for (const [name, impl] of Object.entries(phase7Defaults)) {
+    const fn = api[name as keyof typeof phase7Defaults] as unknown as {
+      mockReset: () => void;
+      mockImplementation: (f: unknown) => void;
+    };
+    fn.mockReset();
+    fn.mockImplementation(impl);
+  }
+  phase7.history = [];
+  phase7.requests = [];
+  phase7.billing = null;
+  phase7.settings = {
+    theme: "system",
+    defaultCalendarView: "week",
+    weekStartsOn: 1,
+    timeZone: "Asia/Kolkata",
+    timeZoneAuto: true,
+    undoSendSeconds: 10,
+    shortcutsEnabled: true,
+  };
   for (const [name, impl] of Object.entries(appsDefaults)) {
     const fn = api[name as keyof typeof appsDefaults] as unknown as {
       mockReset: () => void;
