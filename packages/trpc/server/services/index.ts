@@ -22,6 +22,10 @@ import ComposeService from "@repo/services/gmail/compose";
 import IntegrationsService from "@repo/services/integrations";
 import UserService from "@repo/services/user";
 import WebhooksService from "@repo/services/webhooks";
+import BillingService from "@repo/services/billing";
+import FeatureRequestsService from "@repo/services/feature-requests";
+import HistoryUndoService from "@repo/services/history/undo";
+import SettingsService from "@repo/services/settings";
 
 export const historyService = new HistoryService();
 export const userService = new UserService();
@@ -63,4 +67,13 @@ export const agentService = new AgentService(
     },
   },
 );
-export const webhooksService = new WebhooksService(userService, historyService);
+// Phase 7: settings, History's Undo, feature requests and billing.
+export const settingsService = new SettingsService(historyService);
+export const historyUndoService = new HistoryUndoService(
+  gmailService,
+  calendarService,
+  settingsService,
+);
+export const featureRequestsService = new FeatureRequestsService(historyService);
+export const billingService = new BillingService(historyService);
+export const webhooksService = new WebhooksService(userService, historyService, billingService);

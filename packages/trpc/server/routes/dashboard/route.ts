@@ -1,4 +1,8 @@
-import { dashboardSummarySchema } from "@repo/services/dashboard/model";
+import {
+  dashboardSummarySchema,
+  overviewInputSchema,
+  overviewOutputSchema,
+} from "@repo/services/dashboard/model";
 import { zodUndefinedModel } from "../../schema";
 import { dashboardService } from "../../services";
 import { protectedProcedure, router } from "../../trpc";
@@ -14,4 +18,11 @@ export const dashboardRouter = router({
     .input(zodUndefinedModel)
     .output(dashboardSummarySchema)
     .query(({ ctx }) => dashboardService.summary(ctx.auth.userId)),
+
+  /** ⌘J overview (T7.5c): missed / incoming mail and meetings, narrowed by words. */
+  overview: protectedProcedure
+    .meta({ openapi: { method: "GET", path: getPath("/overview"), tags: TAGS, protect: true } })
+    .input(overviewInputSchema)
+    .output(overviewOutputSchema)
+    .query(({ ctx, input }) => dashboardService.overview(ctx.auth.userId, input.query)),
 });

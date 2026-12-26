@@ -5,7 +5,7 @@ import {
   syncTimeZoneOutputSchema,
 } from "@repo/services/user/model";
 import { zodUndefinedModel } from "../../schema";
-import { userService } from "../../services";
+import { billingService, userService } from "../../services";
 import { protectedProcedure, rateLimitedProcedure, router } from "../../trpc";
 import { generatePath } from "../../utils/path-generator";
 
@@ -53,6 +53,8 @@ export const userRouter = router({
     .input(deleteAccountInputSchema)
     .output(okSchema)
     .mutation(async ({ ctx }) => {
+      // Stop Pro payments first; if that fails, nothing is deleted.
+      await billingService.stopForDeletion(ctx.auth.userId);
       await userService.deleteAccount(ctx.auth.userId, ctx.auth.clerkId);
       return { ok: true as const };
     }),

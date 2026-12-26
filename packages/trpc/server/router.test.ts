@@ -8,7 +8,7 @@
 import { readdirSync, readFileSync, statSync } from "node:fs";
 import { join, relative } from "node:path";
 import { eq, systemDb } from "@repo/database";
-import { usersTable } from "@repo/database/schema";
+import { historyLogTable, userSettingsTable, usersTable } from "@repo/database/schema";
 import { testDatabaseUrls, truncateAppTables } from "@repo/database/testing";
 import { signTestSessionToken } from "@repo/services/testing";
 import { DELETE_ACCOUNT_CONFIRMATION } from "@repo/services/user/model";
@@ -800,6 +800,86 @@ describe("signed-in procedures", () => {
 
     const badRepo = await errorOf(asMe.github.createIssue({ repo: "not a repo", title: "x" }));
     expect(badRepo.code).toBe("BAD_REQUEST");
+  });
+
+  it("phase 7: history, settings, feature requests and billing are per person; status is admin-only", async () => {
+    const me = await seedUser("user_me");
+    await seedUser("user_other");
+    const [admin] = await systemDb
+      .insert(usersTable)
+      .values({ clerkId: "user_admin", email: "admin@example.test", role: "admin" })
+      .returning({ id: usersTable.id });
+    await systemDb.insert(userSettingsTable).values({ userId: admin!.id });
+    const asMe = createCaller(createContextFromToken(signTestSessionToken({ sub: "user_me" })));
+    const asOther = createCaller(
+      createContextFromToken(signTestSessionToken({ sub: "user_other" })),
+    );
+    const asAdmin = createCaller(
+      createContextFromToken(signTestSessionToken({ sub: "user_admin" })),
+    );
+
+    // Settings: saved, recorded, and the entry is mine alone.
+    await expect(asMe.settings.update({ theme: "dark" })).resolves.toMatchObject({ theme: "dark" });
+    const mine = await asMe.history.list({});
+    expect(mine.items.map((i) => i.summary)).toEqual(["Changed settings: theme"]);
+    expect((await asOther.history.list({})).items).toEqual([]);
+    const undoOther = await errorOf(asOther.history.undo({ id: mine.items[0]!.id }));
+    expect(undoOther.code).toBe("NOT_FOUND");
+    await expect(asMe.history.undo({ id: mine.items[0]!.id })).resolves.toEqual({
+      message: "Undone: Changed settings: theme",
+    });
+    expect((await asMe.settings.get()).theme).toBe("system");
+    const [stats] = [await asMe.history.stats({ days: 7 })];
+    expect(stats.days).toHaveLength(7);
+    const badRange = await errorOf(asMe.history.list({ from: "2026-12-20", to: "2026-12-01" }));
+    expect(badRange.code).toBe("BAD_REQUEST");
+    expect(badRange.message).toContain("The start date must be on or before the end date.");
+    expect((await errorOf(asMe.settings.update({ undoSendSeconds: 7 }))).message).toContain(
+      "Pick 0, 5, 10, 20 or 30 seconds.",
+    );
+
+    // Feature requests: shared and voted on; only an admin changes status.
+    const idea = await asMe.featureRequests.create({ title: "Dark mode" });
+    await asOther.featureRequests.vote({ id: idea.id, on: true });
+    expect((await asOther.featureRequests.list({})).items[0]).toMatchObject({
+      votes: 1,
+      voted: true,
+      author: "Test",
+    });
+    expect(
+      (await errorOf(asMe.featureRequests.setStatus({ id: idea.id, status: "done" }))).code,
+    ).toBe("FORBIDDEN");
+    await expect(
+      asAdmin.featureRequests.setStatus({ id: idea.id, status: "planned" }),
+    ).resolves.toEqual({ ok: true });
+    expect((await asMe.featureRequests.list({})).items[0]!.status).toBe("planned");
+
+    // Billing without keys: the page says so, and Upgrade is refused plainly.
+    expect(await asMe.billing.overview()).toMatchObject({ plan: "free", configured: false });
+    const upgrade = await errorOf(asMe.billing.startCheckout());
+    expect(upgrade.code).toBe("SERVICE_UNAVAILABLE");
+    expect(
+      (
+        await errorOf(
+          asMe.billing.confirmCheckout({
+            paymentId: "pay_1",
+            subscriptionId: "sub_1",
+            signature: "zz",
+          }),
+        )
+      ).code,
+    ).toBe("BAD_REQUEST");
+
+    // ⌘J overview: nothing connected yet, so empty groups.
+    expect(await asMe.dashboard.overview({ query: "budget" })).toEqual({
+      missedMail: [],
+      incoming: [],
+      upcoming: [],
+      missedMeetings: [],
+    });
+    expect(
+      await systemDb.select().from(historyLogTable).where(eq(historyLogTable.userId, me.userId)),
+    ).toHaveLength(3); // the change, its undo, the suggestion
   });
 
   it("user.syncTimeZone stores the browser zone and rejects nonsense", async () => {

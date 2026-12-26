@@ -8,6 +8,10 @@ import { gmailRouter } from "./routes/gmail/route";
 import { calendarRouter } from "./routes/calendar/route";
 import { integrationsRouter } from "./routes/integrations/route";
 import { aiRouter } from "./routes/ai/route";
+import { billingRouter } from "./routes/billing/route";
+import { featureRequestsRouter } from "./routes/feature-requests/route";
+import { historyRouter } from "./routes/history/route";
+import { settingsRouter } from "./routes/settings/route";
 import {
   docsRouter,
   driveRouter,
@@ -34,6 +38,10 @@ export const serverRouter = router({
   slack: slackRouter,
   github: githubRouter,
   jira: jiraRouter,
+  history: historyRouter,
+  settings: settingsRouter,
+  featureRequests: featureRequestsRouter,
+  billing: billingRouter,
 });
 
 export { createContext, createContextFromToken, bearerToken } from "./context";

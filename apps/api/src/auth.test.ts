@@ -10,6 +10,8 @@ import { testDatabaseUrls, truncateAppTables } from "@repo/database/testing";
 import { clerkUserEvent, signTestSessionToken, signTestWebhook } from "@repo/services/testing";
 import { parseRateLimitConfig } from "@repo/services/utils/rate-limit";
 import { userService } from "@repo/trpc/server/services";
+import { createHmac } from "node:crypto";
+import { setRazorpayConfigForTests } from "@repo/services/clients/razorpay";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { parseApiEnv } from "./env";
 import { requireAdmin } from "./middleware/admin";
@@ -99,6 +101,47 @@ describe("POST /webhooks/clerk", () => {
     const base = await start();
     const res = await post(base, "x".repeat(1_100_000), {});
     expect(res.status).toBe(413);
+  });
+});
+
+describe("POST /webhooks/razorpay", () => {
+  const secret = "webhook_secret_for_tests";
+  const post = (base: string, body: string, headers: Record<string, string>) =>
+    fetch(`${base}/webhooks/razorpay`, {
+      method: "POST",
+      headers: { "content-type": "application/json", ...headers },
+      body,
+    });
+  afterEach(() => setRazorpayConfigForTests(undefined));
+
+  it("answers 503 while billing isn't set up, so Razorpay keeps the event", async () => {
+    setRazorpayConfigForTests(null);
+    const base = await start();
+    expect((await post(base, "{}", {})).status).toBe(503);
+  });
+
+  it("checks the signature over the exact bytes, then accepts each event once", async () => {
+    setRazorpayConfigForTests({
+      keyId: "rzp_test_ABC123",
+      keySecret: "key_secret_for_tests",
+      webhookSecret: secret,
+      proPlanId: "plan_PRO1",
+    });
+    const base = await start();
+    const body = JSON.stringify({ event: "payment.authorized", payload: {} });
+    const sig = createHmac("sha256", secret).update(body).digest("hex");
+    expect((await post(base, body, { "x-razorpay-signature": "ab".repeat(32) })).status).toBe(401);
+    expect(
+      (await post(base, ` ${body}`, { "x-razorpay-signature": sig, "x-razorpay-event-id": "e1" }))
+        .status,
+    ).toBe(401);
+    const ok = await post(base, body, { "x-razorpay-signature": sig, "x-razorpay-event-id": "e1" });
+    expect(await ok.json()).toEqual({ ok: true, status: "skipped" });
+    const again = await post(base, body, {
+      "x-razorpay-signature": sig,
+      "x-razorpay-event-id": "e1",
+    });
+    expect(again.status).toBe(200);
   });
 });
 
