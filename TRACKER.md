@@ -38,15 +38,15 @@ None. Q18–Q22 were decided on 2026-12-07 ("use the defaults"); see the Resolve
 
 | App | Corsair plugin | Status | Notes / fallback |
 |---|---|---|---|
-| Gmail | `@corsair-dev/gmail` 0.1.14 | Supported | Realtime needs Google Cloud Pub/Sub topic (T8.1) |
+| Gmail | `@corsair-dev/gmail` 0.1.16 | Supported | Realtime needs Google Cloud Pub/Sub topic (T8.1) |
 | Google Calendar | `@corsair-dev/googlecalendar` 0.1.11 | Supported | Meet links via `conferenceData.createRequest` |
-| Google Meet | `@corsair-dev/googlemeet` 0.1.3 | **Package verified** (peer corsair ≥ 0.1.120); endpoints exercised in Phase 6; not in public catalog | Fallback: Meet links via Calendar `conferenceData` (already planned); records/transcripts dropped only if plugin fails — will ask first |
-| Google Drive | `@corsair-dev/googledrive` 0.1.10 | Supported | |
-| Google Sheets | `@corsair-dev/googlesheets` 0.1.11 | Supported | |
-| Google Docs | `@corsair-dev/googledocs` 0.1.7 | **Package verified** (peer corsair ≥ 0.2.13); endpoints exercised in Phase 6; not in public catalog | Fallback: list/read Docs via Drive plugin (mimeType filter + export); create via Corsair custom plugin generator |
-| Slack | `@corsair-dev/slack` 0.1.14 | Supported | |
-| GitHub | `@corsair-dev/github` 0.1.24 | Supported | |
-| Jira | `@corsair-dev/jira` 0.1.9 | Supported | |
+| Google Meet | `@corsair-dev/googlemeet` 0.1.3 | **Used (Phase 6):** `spaces.create`, `conferenceRecords.list` | Live check waits for your Corsair keys; fallback (Calendar `conferenceData`) not needed so far |
+| Google Drive | `@corsair-dev/googledrive` 0.1.12 | **Used (Phase 6):** `files.list`, `files.get` | Read only |
+| Google Sheets | `@corsair-dev/googlesheets` 0.1.14 | **Used (Phase 6):** `spreadsheets.list`, `sheets.listSheetsInSpreadsheet`, `values.get`, `values.append` | 0.1.14 is newer than the 7-day release-age rule: listed in `minimumReleaseAgeExclude` |
+| Google Docs | `@corsair-dev/googledocs` 0.1.7 | **Used (Phase 6):** `documents.searchDocuments`, `getDocumentPlaintext`, `createDocumentMarkdown` | Fallback (Drive export) not needed so far |
+| Slack | `@corsair-dev/slack` 0.1.20 | **Used (Phase 6):** `channels.list`, `channels.getHistory`, `users.get`, `messages.post`, `auth.test` | Slack answers `ok: false` + a code instead of an HTTP error; mapped to plain words |
+| GitHub | `@corsair-dev/github` 0.1.27 | **Used (Phase 6):** `search.issues`, `issues.create`, `users.getAuthenticated` | |
+| Jira | `@corsair-dev/jira` 0.1.9 | **Used (Phase 6):** `issues.search`, `issues.create`, `issues.getTransitions`, `issues.transition`, `projects.list`, `users.getCurrent` | |
 
 ## Step 0 — Planning
 
@@ -160,14 +160,14 @@ None. Q18–Q22 were decided on 2026-12-07 ("use the defaults"); see the Resolve
 
 | ID | Task | Status | AC | Notes |
 |---|---|---|---|---|
-| T6.1 | `drive`: list recent, search, open; agent tools | Todo | | |
-| T6.2 | `sheets`: list, read range, append row (confirm); agent tools | Todo | | |
-| T6.3 | `docs`: verify plugin; list/search, read text, create from markdown; agent tools | Todo | | Fallback in table above |
-| T6.4 | `meet`: verify plugin; create space, recent conference records; agent tools | Todo | | Fallback in table above |
-| T6.5 | `slack`: channels, recent messages, post (confirm); agent tools | Todo | | |
-| T6.6 | `github`: my issues/PRs, create issue (confirm); agent tools | Todo | | |
-| T6.7 | `jira`: my issues, create/transition (confirm); agent tools | Todo | | |
-| T6.8 | Integration guides + cards for all six; isolation tests per router | Todo | | |
+| T6.1 | `drive`: list recent, search, open; agent tools | **Done** | Search by text, newest first, "Show more"; only https links | `drive.list`; `/app/apps/drive`; tool `drive_search` |
+| T6.2 | `sheets`: list, read range, append row (confirm); agent tools | **Done** | Rows stored exactly as typed (`RAW`, never formulas); read capped at 200 rows × 26 columns | `sheets.list/tabs/read/appendRow`; `/app/apps/sheets`; tools `sheets_find`, `sheet_read`, `sheet_append_row` (held) |
+| T6.3 | `docs`: verify plugin; list/search, read text, create from markdown; agent tools | **Done** | Plugin works as documented (fake gateway; live check with your keys) | `docs.list/read/create`; text capped at 50,000 characters; tools `docs_find`, `doc_read`, `doc_create` (held) |
+| T6.4 | `meet`: verify plugin; create space, recent conference records; agent tools | **Done** | A link is made in one click; only `https://meet.google.com/` links are kept | `meet.create/recent`; no confirm step (an empty room nobody is invited to); tools `meet_recent`, `meet_create` (held) |
+| T6.5 | `slack`: channels, recent messages, post (confirm); agent tools | **Done** | Post only after the confirm dialog; refusals in plain words; the assistant may only post to the person's own channels | `slack.channels/history/post`; tools `slack_channels`, `slack_read`, `slack_post` (held) |
+| T6.6 | `github`: my issues/PRs, create issue (confirm); agent tools | **Done** | Repository checked as owner/name before any call | `github.mine/createIssue`; tools `github_mine`, `github_create_issue` (held) |
+| T6.7 | `jira`: my issues, create/transition (confirm); agent tools | **Done** | A move is made only if Jira offers it for that issue | `jira.mine/projects/transitions/create/transition`; tools `jira_mine`, `jira_projects`, `jira_transitions`, `jira_create_issue`, `jira_transition` (held) |
+| T6.8 | Integration guides + cards for all six; isolation tests per router | **Done** | All nine apps connectable with their own guide copy; router test: one person never reaches another's apps; endpoint allowlist test | Apps hub `/app/apps` + "Apps" in the nav; `history_action` gains `app_action` (migration 0017) |
 
 ## Phase 7 — History, feature requests, settings, shortcuts
 

@@ -63,13 +63,13 @@ Key principles:
 | `integrations` | `connected_accounts` | connect link, status, disconnect, guides | corsair | `integrations.*` | `components/integrations/*` | `/app/integrations` |
 | `gmail` | `emails`, `email_priority` | list/get/send/reply/archive/labels/drafts, sync, projection | corsair | `gmail.*` | `components/gmail/*` | `/app/inbox`, `/app/inbox/$threadId`, `/app/compose` |
 | `calendar` | `calendar_events` | list/create/update/delete, Meet link, sync | corsair | `calendar.*` | `components/calendar/*` | `/app/calendar` |
-| `drive` | — (Corsair cache) | list/search/open | corsair | `drive.*` | `components/drive/*` | in integrations + AI |
-| `sheets` | — | list/read/append | corsair | `sheets.*` | `components/sheets/*` | " |
-| `docs` | — | list/read/create | corsair | `docs.*` | `components/docs/*` | " |
-| `meet` | — | create space, recent records | corsair | `meet.*` | `components/meet/*` | " |
-| `slack` | — | channels, messages, post | corsair | `slack.*` | `components/slack/*` | " |
-| `github` | — | issues/PRs, create issue | corsair | `github.*` | `components/github/*` | " |
-| `jira` | — | issues, create/transition | corsair | `jira.*` | `components/jira/*` | " |
+| `drive` | — (read live) | list/search/open | corsair (`AppsGateway`) | `drive.*` | `components/apps/drive-page.tsx` | `/app/apps/drive` |
+| `sheets` | — | list/tabs/read/append | " | `sheets.*` | `components/apps/sheets-page.tsx` | `/app/apps/sheets` |
+| `docs` | — | list/read/create | " | `docs.*` | `components/apps/docs-page.tsx` | `/app/apps/docs` |
+| `meet` | — | create space, recent records | " | `meet.*` | `components/apps/meet-page.tsx` | `/app/apps/meet` |
+| `slack` | — | channels, messages, post | " | `slack.*` | `components/apps/slack-page.tsx` | `/app/apps/slack` |
+| `github` | — | issues/PRs, create issue | " | `github.*` | `components/apps/github-page.tsx` | `/app/apps/github` |
+| `jira` | — | issues, projects, moves, create/transition | " | `jira.*` | `components/apps/jira-page.tsx` | `/app/apps/jira` |
 | `ai` | `ai_keys`, `agent_sessions`, `agent_messages`, `ai_provider_catalog` | keys (BYOK: OpenAI, Gemini, Anthropic), key check, priority classifier, agent loop, follow-up limiter | openai, gemini, anthropic, corsair | `ai.*` | `components/ai/*` | `/app/ai`, `/app/settings/ai-key` |
 | `dashboard` | `quotes` | greeting context, daily quote, missed/incoming/upcoming summary, overview search | — (reads gmail/calendar services) | `dashboard.*` | `components/dashboard/*` | `/app` (index) |
 | `billing` | `plan_limits`, `ai_usage`, `subscriptions`, `payments` | plans, Razorpay subscription create/cancel, webhook handling, usage metering + limit checks | razorpay | `billing.*` | `components/billing/*` | `/app/settings/billing` |
@@ -204,6 +204,8 @@ sequenceDiagram
 ```
 
 Plugin registration (single place, `clients/corsair.ts`): `gmail`, `googlecalendar`, `googlemeet`, `googledrive`, `googlesheets`, `googledocs`, `slack`, `github`, `jira`. All nine exist on npm and accept `corsair@0.2.63` as a peer (verified 2026-12-07): gmail 0.1.14, googlecalendar 0.1.11, googlemeet 0.1.3, googledrive 0.1.10, googlesheets 0.1.11, googledocs 0.1.7 (needs corsair ≥ 0.2.13), slack 0.1.14, github 0.1.24, jira 0.1.9. Docs and Meet are still missing from the public catalog page; their endpoints are exercised in Phase 6.
+
+**As built (Phase 6, D97):** the seven app plugins are registered `cautious` and reached only through `AppsGateway.call(tenantId, plugin, endpoint, args)`, which refuses any endpoint not in `APP_ENDPOINTS` and calls `withTenant(tenantId, { connectLinks: false })`. Each module (`packages/services/<app>/index.ts`) has zod input/output schemas, turns raw answers into small shapes (no raw JSON reaches the web or the model) and goes through `AppClient` (`apps/shared.ts`): connected check → call → plain-language error → History `app_action`. Assistant tools for these apps live in `ai/app-tools.ts` (offered only for connected apps); writes are made as the assistant, held by Corsair and run on Approve exactly as for mail (D94).
 
 Permissions (Corsair): every plugin uses `mode: 'strict'` (reads allow, writes `require_approval`, destructive `deny`), with explicit overrides for user-initiated UI writes (see §9.3). Global `permissions: { mode: 'asynchronous', timeout: '15m', onTimeout: 'deny' }`.
 
