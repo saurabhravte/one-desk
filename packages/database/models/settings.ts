@@ -19,6 +19,8 @@ export const userSettingsTable = pgTable(
     weekStartsOn: smallint("week_starts_on").notNull().default(1),
     // IANA time zone, server-authoritative (ARCHITECTURE §17)
     timezone: text("timezone").notNull().default("UTC"),
+    // true: follow the browser's zone (D64); false: the person chose one in Settings.
+    timezoneAuto: boolean("timezone_auto").notNull().default(true),
     undoSendSeconds: smallint("undo_send_seconds").notNull().default(10),
     shortcutsEnabled: boolean("shortcuts_enabled").notNull().default(true),
     customShortcuts: jsonb("custom_shortcuts")

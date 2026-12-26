@@ -134,9 +134,13 @@ describe("row-level security", () => {
       "connected_accounts",
       "email_priority",
       "emails",
+      "feature_requests",
+      "feature_votes",
       "history_log",
       "mail_uploads",
+      "payments",
       "scheduled_actions",
+      "subscriptions",
       "user_settings",
       "users",
     ]);
@@ -466,6 +470,117 @@ describe("row-level security", () => {
     await expect(
       system.query("UPDATE agent_sessions SET followup_count = 4 WHERE id = $1", [sessions[userB]]),
     ).rejects.toThrow(/agent_sessions_followups/);
+  });
+
+  it("shares feature requests, keeps votes private, and counts every vote once (T7.3)", async () => {
+    const { rows } = await asUser(user, userA, () =>
+      user.query(
+        "INSERT INTO feature_requests (user_id, author_label, title) VALUES ($1, 'Ann', 'Dark mode') RETURNING id",
+        [userA],
+      ),
+    );
+    const id = rows[0].id as string;
+    // Someone else's name, a head start on votes or a made-up status are refused.
+    await expect(
+      asUser(user, userA, () =>
+        user.query("INSERT INTO feature_requests (user_id, title) VALUES ($1, 'Fake')", [userB]),
+      ),
+    ).rejects.toThrow(/row-level security/);
+    await expect(
+      asUser(user, userA, () =>
+        user.query(
+          "INSERT INTO feature_requests (user_id, title, vote_count) VALUES ($1, 'Rigged', 99)",
+          [userA],
+        ),
+      ),
+    ).rejects.toThrow(/row-level security/);
+    await expect(
+      asUser(user, userA, () =>
+        user.query("UPDATE feature_requests SET status = 'done' WHERE id = $1", [id]),
+      ),
+    ).rejects.toThrow(/permission denied/);
+
+    for (const voter of [userA, userB]) {
+      await asUser(user, voter, () =>
+        user.query("INSERT INTO feature_votes (request_id, user_id) VALUES ($1, $2)", [id, voter]),
+      );
+    }
+    await expect(
+      asUser(user, userA, () =>
+        user.query("INSERT INTO feature_votes (request_id, user_id) VALUES ($1, $2)", [id, userA]),
+      ),
+    ).rejects.toThrow(/feature_votes_pkey/);
+    const seen = await asUser(user, userB, () =>
+      user.query(
+        "SELECT r.title, r.vote_count, (SELECT count(*)::int FROM feature_votes) AS votes_i_see FROM feature_requests r",
+      ),
+    );
+    expect(seen.rows).toEqual([{ title: "Dark mode", vote_count: 2, votes_i_see: 1 }]);
+    const unvoted = await asUser(user, userB, () =>
+      user.query("DELETE FROM feature_votes WHERE request_id = $1", [id]),
+    );
+    expect(unvoted.rowCount).toBe(1);
+    const after = await system.query("SELECT vote_count FROM feature_requests WHERE id = $1", [id]);
+    expect(after.rows[0].vote_count).toBe(1);
+  });
+
+  it("keeps a deleted author's request as 'Former user' and drops their votes (T7.4)", async () => {
+    const { rows } = await system.query(
+      "INSERT INTO feature_requests (user_id, author_label, title) VALUES ($1, 'Ann', 'Offline mode') RETURNING id",
+      [userA],
+    );
+    const id = rows[0].id as string;
+    await system.query(
+      "INSERT INTO feature_votes (request_id, user_id) VALUES ($1, $2), ($1, $3)",
+      [id, userA, userB],
+    );
+    await system.query("DELETE FROM users WHERE id = $1", [userA]);
+    const left = await system.query(
+      "SELECT user_id, author_label, vote_count FROM feature_requests WHERE id = $1",
+      [id],
+    );
+    expect(left.rows).toEqual([{ user_id: null, author_label: null, vote_count: 1 }]);
+  });
+
+  it("shows each person only their own subscriptions and payments, and only webhooks change them", async () => {
+    await system.query(
+      `INSERT INTO subscriptions (user_id, razorpay_subscription_id, status) VALUES ($1, 'sub_A1', 'active'), ($2, 'sub_B1', 'active')`,
+      [userA, userB],
+    );
+    await system.query(
+      `INSERT INTO payments (user_id, razorpay_payment_id, amount, currency, status) VALUES ($1, 'pay_B1', 49900, 'INR', 'captured')`,
+      [userB],
+    );
+    const mine = await asUser(user, userA, () =>
+      user.query(
+        "SELECT razorpay_subscription_id AS id, (SELECT count(*)::int FROM payments) AS payments FROM subscriptions",
+      ),
+    );
+    expect(mine.rows).toEqual([{ id: "sub_A1", payments: 0 }]);
+    // Starting one as already active, or changing its status, isn't allowed.
+    await expect(
+      asUser(user, userA, () =>
+        user.query(
+          "INSERT INTO subscriptions (user_id, razorpay_subscription_id, status) VALUES ($1, 'sub_A2', 'active')",
+          [userA],
+        ),
+      ),
+    ).rejects.toThrow(/row-level security/);
+    await expect(
+      asUser(user, userA, () => user.query("UPDATE subscriptions SET status = 'active'")),
+    ).rejects.toThrow(/permission denied/);
+    const cancelled = await asUser(user, userA, () =>
+      user.query("UPDATE subscriptions SET cancel_at_period_end = true"),
+    );
+    expect(cancelled.rowCount).toBe(1);
+    await expect(
+      asUser(user, userA, () =>
+        user.query(
+          "INSERT INTO payments (user_id, razorpay_payment_id, amount, currency, status) VALUES ($1, 'pay_A9', 1, 'INR', 'captured')",
+          [userA],
+        ),
+      ),
+    ).rejects.toThrow(/permission denied/);
   });
 
   it("lets app_system see every user (BYPASSRLS)", async () => {

@@ -127,6 +127,20 @@
       "when": 1798257247766,
       "tag": "0017_app_action",
       "breakpoints": true
+    },
+    {
+      "idx": 18,
+      "version": "7",
+      "when": 1798259284430,
+      "tag": "0018_phase7",
+      "breakpoints": true
+    },
+    {
+      "idx": 19,
+      "version": "7",
+      "when": 1798259304239,
+      "tag": "0019_phase7_security",
+      "breakpoints": true
     }
   ]
 }

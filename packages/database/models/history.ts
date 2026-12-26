@@ -34,6 +34,7 @@ export const historyActionEnum = pgEnum("history_action", [
   "ai_key_added",
   "ai_key_removed",
   "feature_requested",
+  "plan_changed",
   "undo",
 ]);
 
