@@ -9,7 +9,8 @@ import { useTRPC, useTRPCClient } from "~/trpc/client";
 
 export type IntegrationsOverview = RouterOutputs["integrations"]["list"];
 export type IntegrationApp = IntegrationsOverview["apps"][number];
-export type ConnectableProvider = "gmail" | "google_calendar";
+/** Every app can be connected since Phase 6 (`available` stays in the API for older clients). */
+export type ConnectableProvider = IntegrationApp["provider"];
 
 /** How often to re-check while a connection is still being finished by the Hub. */
 export const CONNECTING_POLL_MS = 3_000;

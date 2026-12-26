@@ -19,6 +19,7 @@ export {
   assistant,
   fakeAgentMessage,
   fakeAiProviders,
+  SAMPLE_APP_ACTION,
   SAMPLE_EMAIL_ACTION,
   SAMPLE_EVENT_ACTION,
   setConversation,

@@ -23,16 +23,16 @@ beforeEach(() => {
 const card = async (name: string) => screen.findByRole("listitem", { name });
 
 describe("the Connect apps page", () => {
-  it("lists Gmail and Calendar ready to connect, and the other apps as coming soon", async () => {
+  it("lists every app ready to connect (Phase 6), with nothing left as coming soon", async () => {
     await renderApp("/app/integrations");
     const ready = await screen.findByRole("region", { name: "Ready to connect" });
     expect(
       within(ready)
         .getAllByRole("listitem")
         .map((li) => li.getAttribute("aria-label")),
-    ).toEqual(["Gmail", "Google Calendar"]);
-    const later = screen.getByRole("region", { name: "Coming soon" });
-    for (const name of [
+    ).toEqual([
+      "Gmail",
+      "Google Calendar",
       "Google Meet",
       "Google Drive",
       "Google Sheets",
@@ -40,10 +40,22 @@ describe("the Connect apps page", () => {
       "Slack",
       "GitHub",
       "Jira",
-    ]) {
-      expect(within(later).getByText(name)).toBeTruthy();
-    }
-    expect(within(later).queryByRole("button")).toBeNull();
+    ]);
+    expect(screen.queryByRole("region", { name: "Coming soon" })).toBeNull();
+  });
+
+  it("explains each app's own sign-in page in the guide and on Disconnect", async () => {
+    api.integrations.mockResolvedValue(fakeIntegrations({ jira: { status: "connected" } }));
+    const user = userEvent.setup();
+    await renderApp("/app/integrations");
+    await user.click(within(await card("Jira")).getByRole("button", { name: "Disconnect" }));
+    const dialog = await screen.findByRole("alertdialog", { name: "Disconnect Jira?" });
+    expect(within(dialog).getByText(/stop showing your Jira issues/)).toBeTruthy();
+    expect(
+      within(dialog)
+        .getByRole("link", { name: /Atlassian's connected apps page/ })
+        .getAttribute("href"),
+    ).toBe("https://id.atlassian.com/manage-profile/apps");
   });
 
   it("explains when this server can't connect apps, and disables Connect", async () => {
@@ -148,7 +160,7 @@ describe("a connected app", () => {
     const dialog = await screen.findByRole("alertdialog", { name: "Disconnect Gmail?" });
     expect(
       within(dialog)
-        .getByRole("link", { name: /connections page/ })
+        .getByRole("link", { name: /Google's connected apps page/ })
         .getAttribute("href"),
     ).toBe("https://myaccount.google.com/connections");
     expect(api.disconnect).not.toHaveBeenCalled();

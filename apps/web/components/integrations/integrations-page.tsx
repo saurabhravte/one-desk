@@ -24,7 +24,7 @@ import {
 import { errorMessage } from "~/lib/error-message";
 import { notify } from "~/lib/notify";
 import { useTRPC } from "~/trpc/client";
-import { APP_INFO, GOOGLE_ACCESS_URL } from "./apps";
+import { APP_INFO } from "./apps";
 import { ConnectSheet } from "./connect-sheet";
 import { StatusChip } from "./status-chip";
 
@@ -97,30 +97,32 @@ export function IntegrationsPage() {
         </ul>
       </section>
 
-      <section aria-labelledby="later-heading" className="flex flex-col gap-3">
-        <h2 id="later-heading" className="text-h3">
-          Coming soon
-        </h2>
-        <ul className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
-          {later.map((app) => {
-            const { Icon, blurb } = APP_INFO[app.provider];
-            return (
-              <li
-                key={app.provider}
-                className="bg-card flex items-start gap-3 rounded-xl border p-4"
-              >
-                <span className="bg-muted text-muted-foreground flex size-10 shrink-0 items-center justify-center rounded-lg">
-                  <Icon aria-hidden />
-                </span>
-                <div className="min-w-0">
-                  <p className="text-label">{app.name}</p>
-                  <p className="text-meta text-muted-foreground">{blurb}</p>
-                </div>
-              </li>
-            );
-          })}
-        </ul>
-      </section>
+      {later.length > 0 ? (
+        <section aria-labelledby="later-heading" className="flex flex-col gap-3">
+          <h2 id="later-heading" className="text-h3">
+            Coming soon
+          </h2>
+          <ul className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
+            {later.map((app) => {
+              const { Icon, blurb } = APP_INFO[app.provider];
+              return (
+                <li
+                  key={app.provider}
+                  className="bg-card flex items-start gap-3 rounded-xl border p-4"
+                >
+                  <span className="bg-muted text-muted-foreground flex size-10 shrink-0 items-center justify-center rounded-lg">
+                    <Icon aria-hidden />
+                  </span>
+                  <div className="min-w-0">
+                    <p className="text-label">{app.name}</p>
+                    <p className="text-meta text-muted-foreground">{blurb}</p>
+                  </div>
+                </li>
+              );
+            })}
+          </ul>
+        </section>
+      ) : null}
 
       {guideApp ? (
         <ConnectSheet app={guideApp} open onOpenChange={(open) => !open && setGuide(null)} />
@@ -131,20 +133,19 @@ export function IntegrationsPage() {
           <AlertDialogHeader>
             <AlertDialogTitle>Disconnect {confirm?.name}?</AlertDialogTitle>
             <AlertDialogDescription>
-              OneDesk will stop showing and sending{" "}
-              {confirm?.provider === "gmail" ? "your email" : "your events"}. Everything stays in
-              your Google account.
+              OneDesk will stop showing {confirm ? APP_INFO[confirm.provider].disconnectStops : ""}.
+              Everything stays in your {confirm?.name} account.
             </AlertDialogDescription>
           </AlertDialogHeader>
           <p className="text-small text-muted-foreground">
             To remove access completely, also remove OneDesk at{" "}
             <a
-              href={GOOGLE_ACCESS_URL}
+              href={confirm ? APP_INFO[confirm.provider].accessUrl : undefined}
               target="_blank"
               rel="noopener noreferrer"
               className="text-foreground underline"
             >
-              your Google account&apos;s connections page
+              {confirm ? APP_INFO[confirm.provider].vendor : ""}&apos;s connected apps page
             </a>
             .
           </p>
@@ -171,7 +172,7 @@ function AppCard({
   onConnect: () => void;
   onDisconnect: () => void;
 }) {
-  const { Icon, blurb } = APP_INFO[app.provider];
+  const { Icon, blurb, vendor } = APP_INFO[app.provider];
   const { status } = app;
   return (
     <li className="bg-card flex flex-col gap-4 rounded-xl border p-5" aria-label={app.name}>
@@ -200,7 +201,7 @@ function AppCard({
       ) : null}
       {status === "connecting" ? (
         <p className="text-small text-muted-foreground" role="status">
-          Waiting for Google to confirm. This updates by itself.
+          Waiting for {vendor} to confirm. This updates by itself.
         </p>
       ) : null}
 

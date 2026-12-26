@@ -18,6 +18,14 @@ import { Route as HistoryRouteImport } from "./routes/history";
 import { Route as InboxRouteRouteImport } from "./routes/inbox/route";
 import { Route as RequestsRouteImport } from "./routes/requests";
 import { Route as SearchRouteImport } from "./routes/search";
+import { Route as AppsIndexRouteImport } from "./routes/apps/index";
+import { Route as AppsDocsRouteImport } from "./routes/apps/docs";
+import { Route as AppsDriveRouteImport } from "./routes/apps/drive";
+import { Route as AppsGithubRouteImport } from "./routes/apps/github";
+import { Route as AppsJiraRouteImport } from "./routes/apps/jira";
+import { Route as AppsMeetRouteImport } from "./routes/apps/meet";
+import { Route as AppsSheetsRouteImport } from "./routes/apps/sheets";
+import { Route as AppsSlackRouteImport } from "./routes/apps/slack";
 import { Route as InboxIndexRouteImport } from "./routes/inbox/index";
 import { Route as InboxThreadIdRouteImport } from "./routes/inbox/$threadId";
 import { Route as IntegrationsIndexRouteImport } from "./routes/integrations/index";
@@ -71,6 +79,46 @@ const SearchRoute = SearchRouteImport.update({
   path: "/search",
   getParentRoute: () => rootRouteImport,
 } as any);
+const AppsIndexRoute = AppsIndexRouteImport.update({
+  id: "/apps/",
+  path: "/apps/",
+  getParentRoute: () => rootRouteImport,
+} as any);
+const AppsDocsRoute = AppsDocsRouteImport.update({
+  id: "/apps/docs",
+  path: "/apps/docs",
+  getParentRoute: () => rootRouteImport,
+} as any);
+const AppsDriveRoute = AppsDriveRouteImport.update({
+  id: "/apps/drive",
+  path: "/apps/drive",
+  getParentRoute: () => rootRouteImport,
+} as any);
+const AppsGithubRoute = AppsGithubRouteImport.update({
+  id: "/apps/github",
+  path: "/apps/github",
+  getParentRoute: () => rootRouteImport,
+} as any);
+const AppsJiraRoute = AppsJiraRouteImport.update({
+  id: "/apps/jira",
+  path: "/apps/jira",
+  getParentRoute: () => rootRouteImport,
+} as any);
+const AppsMeetRoute = AppsMeetRouteImport.update({
+  id: "/apps/meet",
+  path: "/apps/meet",
+  getParentRoute: () => rootRouteImport,
+} as any);
+const AppsSheetsRoute = AppsSheetsRouteImport.update({
+  id: "/apps/sheets",
+  path: "/apps/sheets",
+  getParentRoute: () => rootRouteImport,
+} as any);
+const AppsSlackRoute = AppsSlackRouteImport.update({
+  id: "/apps/slack",
+  path: "/apps/slack",
+  getParentRoute: () => rootRouteImport,
+} as any);
 const InboxIndexRoute = InboxIndexRouteImport.update({
   id: "/",
   path: "/",
@@ -117,10 +165,18 @@ export interface FileRoutesByFullPath {
   "/history": typeof HistoryRoute;
   "/requests": typeof RequestsRoute;
   "/search": typeof SearchRoute;
+  "/apps/docs": typeof AppsDocsRoute;
+  "/apps/drive": typeof AppsDriveRoute;
+  "/apps/github": typeof AppsGithubRoute;
+  "/apps/jira": typeof AppsJiraRoute;
+  "/apps/meet": typeof AppsMeetRoute;
+  "/apps/sheets": typeof AppsSheetsRoute;
+  "/apps/slack": typeof AppsSlackRoute;
   "/inbox/$threadId": typeof InboxThreadIdRoute;
   "/integrations/return": typeof IntegrationsReturnRoute;
   "/settings/ai-key": typeof SettingsAiKeyRoute;
   "/settings/billing": typeof SettingsBillingRoute;
+  "/apps/": typeof AppsIndexRoute;
   "/inbox/": typeof InboxIndexRoute;
   "/integrations/": typeof IntegrationsIndexRoute;
   "/settings/": typeof SettingsIndexRoute;
@@ -134,10 +190,18 @@ export interface FileRoutesByTo {
   "/history": typeof HistoryRoute;
   "/requests": typeof RequestsRoute;
   "/search": typeof SearchRoute;
+  "/apps/docs": typeof AppsDocsRoute;
+  "/apps/drive": typeof AppsDriveRoute;
+  "/apps/github": typeof AppsGithubRoute;
+  "/apps/jira": typeof AppsJiraRoute;
+  "/apps/meet": typeof AppsMeetRoute;
+  "/apps/sheets": typeof AppsSheetsRoute;
+  "/apps/slack": typeof AppsSlackRoute;
   "/inbox/$threadId": typeof InboxThreadIdRoute;
   "/integrations/return": typeof IntegrationsReturnRoute;
   "/settings/ai-key": typeof SettingsAiKeyRoute;
   "/settings/billing": typeof SettingsBillingRoute;
+  "/apps": typeof AppsIndexRoute;
   "/inbox": typeof InboxIndexRoute;
   "/integrations": typeof IntegrationsIndexRoute;
   "/settings": typeof SettingsIndexRoute;
@@ -153,10 +217,18 @@ export interface FileRoutesById {
   "/history": typeof HistoryRoute;
   "/requests": typeof RequestsRoute;
   "/search": typeof SearchRoute;
+  "/apps/docs": typeof AppsDocsRoute;
+  "/apps/drive": typeof AppsDriveRoute;
+  "/apps/github": typeof AppsGithubRoute;
+  "/apps/jira": typeof AppsJiraRoute;
+  "/apps/meet": typeof AppsMeetRoute;
+  "/apps/sheets": typeof AppsSheetsRoute;
+  "/apps/slack": typeof AppsSlackRoute;
   "/inbox/$threadId": typeof InboxThreadIdRoute;
   "/integrations/return": typeof IntegrationsReturnRoute;
   "/settings/ai-key": typeof SettingsAiKeyRoute;
   "/settings/billing": typeof SettingsBillingRoute;
+  "/apps/": typeof AppsIndexRoute;
   "/inbox/": typeof InboxIndexRoute;
   "/integrations/": typeof IntegrationsIndexRoute;
   "/settings/": typeof SettingsIndexRoute;
@@ -164,57 +236,81 @@ export interface FileRoutesById {
 export interface FileRouteTypes {
   fileRoutesByFullPath: FileRoutesByFullPath;
   fullPaths:
-    | "/"
-    | "/inbox"
-    | "/ai"
-    | "/calendar"
-    | "/compose"
-    | "/drafts"
-    | "/history"
-    | "/requests"
-    | "/search"
-    | "/inbox/$threadId"
-    | "/integrations/return"
-    | "/settings/ai-key"
-    | "/settings/billing"
-    | "/inbox/"
-    | "/integrations/"
-    | "/settings/";
+  | "/"
+  | "/inbox"
+  | "/ai"
+  | "/calendar"
+  | "/compose"
+  | "/drafts"
+  | "/history"
+  | "/requests"
+  | "/search"
+  | "/apps/docs"
+  | "/apps/drive"
+  | "/apps/github"
+  | "/apps/jira"
+  | "/apps/meet"
+  | "/apps/sheets"
+  | "/apps/slack"
+  | "/inbox/$threadId"
+  | "/integrations/return"
+  | "/settings/ai-key"
+  | "/settings/billing"
+  | "/apps/"
+  | "/inbox/"
+  | "/integrations/"
+  | "/settings/";
   fileRoutesByTo: FileRoutesByTo;
   to:
-    | "/"
-    | "/ai"
-    | "/calendar"
-    | "/compose"
-    | "/drafts"
-    | "/history"
-    | "/requests"
-    | "/search"
-    | "/inbox/$threadId"
-    | "/integrations/return"
-    | "/settings/ai-key"
-    | "/settings/billing"
-    | "/inbox"
-    | "/integrations"
-    | "/settings";
+  | "/"
+  | "/ai"
+  | "/calendar"
+  | "/compose"
+  | "/drafts"
+  | "/history"
+  | "/requests"
+  | "/search"
+  | "/apps/docs"
+  | "/apps/drive"
+  | "/apps/github"
+  | "/apps/jira"
+  | "/apps/meet"
+  | "/apps/sheets"
+  | "/apps/slack"
+  | "/inbox/$threadId"
+  | "/integrations/return"
+  | "/settings/ai-key"
+  | "/settings/billing"
+  | "/apps"
+  | "/inbox"
+  | "/integrations"
+  | "/settings";
   id:
-    | "__root__"
-    | "/"
-    | "/inbox"
-    | "/ai"
-    | "/calendar"
-    | "/compose"
-    | "/drafts"
-    | "/history"
-    | "/requests"
-    | "/search"
-    | "/inbox/$threadId"
-    | "/integrations/return"
-    | "/settings/ai-key"
-    | "/settings/billing"
-    | "/inbox/"
-    | "/integrations/"
-    | "/settings/";
+  | "__root__"
+  | "/"
+  | "/inbox"
+  | "/ai"
+  | "/calendar"
+  | "/compose"
+  | "/drafts"
+  | "/history"
+  | "/requests"
+  | "/search"
+  | "/apps/docs"
+  | "/apps/drive"
+  | "/apps/github"
+  | "/apps/jira"
+  | "/apps/meet"
+  | "/apps/sheets"
+  | "/apps/slack"
+  | "/inbox/$threadId"
+  | "/integrations/return"
+  | "/settings/ai-key"
+  | "/settings/billing"
+  | "/apps/"
+  | "/inbox/"
+  | "/integrations/"
+  | "/settings/";
   fileRoutesById: FileRoutesById;
 }
 export interface RootRouteChildren {
@@ -227,9 +323,17 @@ export interface RootRouteChildren {
   HistoryRoute: typeof HistoryRoute;
   RequestsRoute: typeof RequestsRoute;
   SearchRoute: typeof SearchRoute;
+  AppsDocsRoute: typeof AppsDocsRoute;
+  AppsDriveRoute: typeof AppsDriveRoute;
+  AppsGithubRoute: typeof AppsGithubRoute;
+  AppsJiraRoute: typeof AppsJiraRoute;
+  AppsMeetRoute: typeof AppsMeetRoute;
+  AppsSheetsRoute: typeof AppsSheetsRoute;
+  AppsSlackRoute: typeof AppsSlackRoute;
   IntegrationsReturnRoute: typeof IntegrationsReturnRoute;
   SettingsAiKeyRoute: typeof SettingsAiKeyRoute;
   SettingsBillingRoute: typeof SettingsBillingRoute;
+  AppsIndexRoute: typeof AppsIndexRoute;
   IntegrationsIndexRoute: typeof IntegrationsIndexRoute;
   SettingsIndexRoute: typeof SettingsIndexRoute;
 }
@@ -297,6 +401,62 @@ declare module "@tanstack/react-router" {
       path: "/search";
       fullPath: "/search";
       preLoaderRoute: typeof SearchRouteImport;
+      parentRoute: typeof rootRouteImport;
+    };
+    "/apps/": {
+      id: "/apps/";
+      path: "/apps";
+      fullPath: "/apps/";
+      preLoaderRoute: typeof AppsIndexRouteImport;
+      parentRoute: typeof rootRouteImport;
+    };
+    "/apps/docs": {
+      id: "/apps/docs";
+      path: "/apps/docs";
+      fullPath: "/apps/docs";
+      preLoaderRoute: typeof AppsDocsRouteImport;
+      parentRoute: typeof rootRouteImport;
+    };
+    "/apps/drive": {
+      id: "/apps/drive";
+      path: "/apps/drive";
+      fullPath: "/apps/drive";
+      preLoaderRoute: typeof AppsDriveRouteImport;
+      parentRoute: typeof rootRouteImport;
+    };
+    "/apps/github": {
+      id: "/apps/github";
+      path: "/apps/github";
+      fullPath: "/apps/github";
+      preLoaderRoute: typeof AppsGithubRouteImport;
+      parentRoute: typeof rootRouteImport;
+    };
+    "/apps/jira": {
+      id: "/apps/jira";
+      path: "/apps/jira";
+      fullPath: "/apps/jira";
+      preLoaderRoute: typeof AppsJiraRouteImport;
+      parentRoute: typeof rootRouteImport;
+    };
+    "/apps/meet": {
+      id: "/apps/meet";
+      path: "/apps/meet";
+      fullPath: "/apps/meet";
+      preLoaderRoute: typeof AppsMeetRouteImport;
+      parentRoute: typeof rootRouteImport;
+    };
+    "/apps/sheets": {
+      id: "/apps/sheets";
+      path: "/apps/sheets";
+      fullPath: "/apps/sheets";
+      preLoaderRoute: typeof AppsSheetsRouteImport;
+      parentRoute: typeof rootRouteImport;
+    };
+    "/apps/slack": {
+      id: "/apps/slack";
+      path: "/apps/slack";
+      fullPath: "/apps/slack";
+      preLoaderRoute: typeof AppsSlackRouteImport;
       parentRoute: typeof rootRouteImport;
     };
     "/inbox/": {
@@ -375,9 +535,17 @@ const rootRouteChildren: RootRouteChildren = {
   HistoryRoute: HistoryRoute,
   RequestsRoute: RequestsRoute,
   SearchRoute: SearchRoute,
+  AppsDocsRoute: AppsDocsRoute,
+  AppsDriveRoute: AppsDriveRoute,
+  AppsGithubRoute: AppsGithubRoute,
+  AppsJiraRoute: AppsJiraRoute,
+  AppsMeetRoute: AppsMeetRoute,
+  AppsSheetsRoute: AppsSheetsRoute,
+  AppsSlackRoute: AppsSlackRoute,
   IntegrationsReturnRoute: IntegrationsReturnRoute,
   SettingsAiKeyRoute: SettingsAiKeyRoute,
   SettingsBillingRoute: SettingsBillingRoute,
+  AppsIndexRoute: AppsIndexRoute,
   IntegrationsIndexRoute: IntegrationsIndexRoute,
   SettingsIndexRoute: SettingsIndexRoute,
 };

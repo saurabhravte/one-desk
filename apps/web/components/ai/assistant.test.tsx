@@ -13,6 +13,7 @@ import {
   fakeAiProviders,
   renderApp,
   resetApi,
+  SAMPLE_APP_ACTION,
   SAMPLE_EMAIL_ACTION,
   SAMPLE_EVENT_ACTION,
   setConversation,
@@ -172,6 +173,26 @@ describe("previews", () => {
     expect(api.aiDeny).toHaveBeenCalled();
     expect(await within(preview).findByText("Cancelled")).toBeTruthy();
     expect(await screen.findByText("Cancelled. Nothing was sent.")).toBeTruthy();
+  });
+
+  it("shows an app action exactly as it will run, without Edit, and approves it (Phase 6)", async () => {
+    const user = userEvent.setup();
+    const id = setConversation([
+      fakeAgentMessage({ role: "action", action: SAMPLE_APP_ACTION, actionStatus: "pending" }),
+    ]);
+    await renderApp(`/app/ai?session=${id}`);
+    const preview = await card("Message to post in Slack");
+    expect(within(preview).getByText("#general")).toBeTruthy();
+    expect(within(preview).getByText("Standup moves to 10:30 today.")).toBeTruthy();
+    expect(within(preview).queryByRole("button", { name: "Edit" })).toBeNull();
+    await user.click(within(preview).getByRole("button", { name: "Approve…" }));
+    const dialog = await screen.findByRole("alertdialog", {
+      name: "Post this message in Slack?",
+    });
+    expect(api.aiApprove).not.toHaveBeenCalled();
+    await user.click(within(dialog).getByRole("button", { name: "Post" }));
+    await waitFor(() => expect(api.aiApprove).toHaveBeenCalled());
+    expect(await within(preview).findByText("Done")).toBeTruthy();
   });
 
   it("edits an email before approving", async () => {

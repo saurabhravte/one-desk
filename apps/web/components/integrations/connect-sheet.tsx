@@ -92,15 +92,14 @@ export function ConnectSheet({ app, open, onOpenChange, returnTo }: Props) {
           ) : null}
           {step === 2 ? (
             <>
-              <h3 className="text-h3">Allow access at Google</h3>
+              <h3 className="text-h3">Allow access at {info.vendor}</h3>
               <p>
-                We&apos;ll open a page from Google. Choose the account you use for{" "}
-                {app.provider === "gmail" ? "email" : "your calendar"}, then press{" "}
-                <strong>Allow</strong>.
+                We&apos;ll open a page from {info.vendor}. Choose the account you use for{" "}
+                {info.accountFor}, then press <strong>Allow</strong>.
               </p>
               <p className="text-muted-foreground">
                 The page is run by Corsair, the service OneDesk uses to connect apps safely. Your
-                password stays with Google; OneDesk never sees it.
+                password stays with {info.vendor}; OneDesk never sees it.
               </p>
             </>
           ) : null}
@@ -108,12 +107,12 @@ export function ConnectSheet({ app, open, onOpenChange, returnTo }: Props) {
             <>
               <h3 className="text-h3">Come back to OneDesk</h3>
               <p>
-                When you&apos;re done, Google sends you straight back here and {app.name} shows{" "}
-                <strong>Connected</strong>. It can take a few seconds.
+                When you&apos;re done, {info.vendor} sends you straight back here and {app.name}{" "}
+                shows <strong>Connected</strong>. It can take a few seconds.
               </p>
               <p className="text-muted-foreground">
-                Changed your mind on Google&apos;s page? Just close it or press Cancel. Nothing is
-                connected until you allow it.
+                Changed your mind on {info.vendor}&apos;s page? Just close it or press Cancel.
+                Nothing is connected until you allow it.
               </p>
             </>
           ) : null}
@@ -151,7 +150,9 @@ export function ConnectSheet({ app, open, onOpenChange, returnTo }: Props) {
               ) : (
                 <ArrowRight aria-hidden />
               )}
-              {connect.isPending || connect.isSuccess ? "Opening Google…" : "Continue to Google"}
+              {connect.isPending || connect.isSuccess
+                ? `Opening ${info.vendor}…`
+                : `Continue to ${info.vendor}`}
             </Button>
           )}
         </SheetFooter>

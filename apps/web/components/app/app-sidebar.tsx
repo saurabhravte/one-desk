@@ -117,8 +117,7 @@ export function AppSidebar() {
             {connected.length > 0 ? (
               <SidebarMenu aria-label="Connected apps">
                 {connected.map((app) => {
-                  const { Icon } = APP_INFO[app.provider];
-                  const to = app.provider === "gmail" ? "/inbox" : "/calendar";
+                  const { Icon, page: to } = APP_INFO[app.provider];
                   const label =
                     app.status === "needs_reconnect"
                       ? `${app.name} (needs reconnecting)`

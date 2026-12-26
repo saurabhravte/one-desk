@@ -58,7 +58,7 @@ export function fakeIntegrations(
     apps: (Object.keys(APP_NAMES) as FakeApp["provider"][]).map((provider) => ({
       provider,
       name: APP_NAMES[provider],
-      available: provider === "gmail" || provider === "google_calendar",
+      available: true,
       status: "not_connected" as const,
       accountEmail: null,
       connectedAt: null,
@@ -579,6 +579,133 @@ export const SAMPLE_EVENT_ACTION = {
   unfamiliar: [],
 };
 
+// ── Phase 6 apps ────────────────────────────────────────────────────────────
+
+type Out = RouterOutputs;
+export const SAMPLE_APP_ACTION = {
+  kind: "app" as const,
+  app: "slack" as const,
+  operation: "slack_post",
+  title: "Message to post in Slack",
+  lines: [{ label: "Channel", value: "#general" }],
+  body: "Standup moves to 10:30 today.",
+  unfamiliar: [],
+};
+
+const appsDefaults = {
+  driveList: async (): Promise<Out["drive"]["list"]> => ({
+    items: [
+      {
+        id: "f1",
+        name: "Budget 2027",
+        kind: "sheet",
+        modifiedAt: "2026-12-24T10:00:00Z",
+        url: "https://docs.google.com/spreadsheets/d/f1",
+        owner: "Priya",
+      },
+      { id: "f2", name: "Odd link", kind: "file", modifiedAt: null, url: null, owner: null },
+    ],
+    nextPageToken: null,
+  }),
+  sheetsList: async (): Promise<Out["sheets"]["list"]> => ({
+    items: [
+      {
+        id: "1AbCdEfGhIjKlMnOpQrStUv",
+        name: "Budget 2027",
+        modifiedAt: null,
+        url: "https://docs.google.com/spreadsheets/d/1AbCdEfGhIjKlMnOpQrStUv/edit",
+      },
+    ],
+  }),
+  sheetsTabs: async (): Promise<Out["sheets"]["tabs"]> => ({ tabs: ["Q1", "Q2"] }),
+  sheetsRead: async (): Promise<Out["sheets"]["read"]> => ({
+    rows: [
+      ["Item", "Cost"],
+      ["Pens", "3"],
+    ],
+    truncated: false,
+  }),
+  sheetsAppend: async (): Promise<Out["sheets"]["appendRow"]> => ({ updatedRange: "'Q1'!A3:B3" }),
+  docsList: async (): Promise<Out["docs"]["list"]> => ({
+    items: [
+      {
+        id: "1DocDocDocDocDocDocDoc",
+        name: "Launch plan",
+        modifiedAt: null,
+        url: "https://docs.google.com/document/d/1DocDocDocDocDocDocDoc/edit",
+      },
+    ],
+  }),
+  docsRead: async (): Promise<Out["docs"]["read"]> => ({
+    title: "Launch plan",
+    text: "Ship on Monday.",
+    truncated: false,
+    wordCount: 3,
+    url: "https://docs.google.com/document/d/1DocDocDocDocDocDocDoc/edit",
+  }),
+  docsCreate: async (): Promise<Out["docs"]["create"]> => ({
+    id: "1NewNewNewNewNewNew",
+    url: "https://docs.google.com/document/d/1NewNewNewNewNewNew/edit",
+  }),
+  meetRecent: async (): Promise<Out["meet"]["recent"]> => ({ items: [] }),
+  meetCreate: async (): Promise<Out["meet"]["create"]> => ({
+    url: "https://meet.google.com/abc-defg-hij",
+    code: "abc-defg-hij",
+  }),
+  slackChannels: async (): Promise<Out["slack"]["channels"]> => ({
+    items: [
+      { id: "C0123456", name: "general", isPrivate: false, isMember: true },
+      { id: "C0999999", name: "random", isPrivate: false, isMember: false },
+    ],
+  }),
+  slackHistory: async (): Promise<Out["slack"]["history"]> => ({
+    items: [{ ts: "1766800000.000100", text: "Ship it", author: "Sam", at: null }],
+  }),
+  slackPost: async (): Promise<Out["slack"]["post"]> => ({
+    ts: "1766800001.000200",
+  }),
+  githubMine: async (): Promise<Out["github"]["mine"]> => ({
+    items: [
+      {
+        id: "7",
+        number: 42,
+        title: "Fix login",
+        repo: "acme/app",
+        url: "https://github.com/acme/app/issues/42",
+        isPullRequest: false,
+        updatedAt: null,
+      },
+    ],
+  }),
+  githubCreate: async (): Promise<Out["github"]["createIssue"]> => ({
+    number: 43,
+    url: "https://github.com/acme/app/issues/43",
+  }),
+  jiraMine: async (): Promise<Out["jira"]["mine"]> => ({
+    items: [
+      {
+        key: "OPS-7",
+        summary: "Rotate keys",
+        status: "To Do",
+        project: "Ops",
+        priority: null,
+        url: "https://acme.atlassian.net/browse/OPS-7",
+      },
+    ],
+  }),
+  jiraProjects: async (): Promise<Out["jira"]["projects"]> => ({
+    items: [{ key: "OPS", name: "Ops" }],
+  }),
+  jiraTransitions: async (): Promise<Out["jira"]["transitions"]> => ({
+    items: [{ id: "31", name: "Done" }],
+  }),
+  jiraCreate: async (): Promise<Out["jira"]["create"]> => ({
+    key: "OPS-8",
+    url: null,
+  }),
+  jiraTransition: async (): Promise<Out["jira"]["transition"]> => ({ ok: true as const }),
+};
+
 /** The fake server's conversations. */
 export const assistant = {
   sessions: new Map<string, AgentSessionOut>(),
@@ -700,7 +827,7 @@ export const api = {
   >(async () => ({ connectUrl: "https://hub.corsair.test/connect/abc" })),
   finishConnect: vi.fn(async () => ({
     returnTo: "http://localhost:3000/app/integrations",
-    provider: null as "gmail" | "google_calendar" | null,
+    provider: null as FakeApp["provider"] | null,
     status: null as FakeApp["status"] | null,
   })),
   disconnect: vi.fn<(input: { provider: string }) => Promise<{ ok: true }>>(async () => ({
@@ -773,6 +900,46 @@ export const api = {
   aiEdit: vi.fn(assistantDefaults.aiEdit),
   aiDeleteSession: vi.fn(assistantDefaults.aiDeleteSession),
   setPriority: vi.fn(assistantDefaults.setPriority),
+  driveList: vi.fn<
+    (input: RouterInputs["drive"]["list"]) => ReturnType<typeof appsDefaults.driveList>
+  >(appsDefaults.driveList),
+  sheetsList: vi.fn(appsDefaults.sheetsList),
+  sheetsTabs: vi.fn(appsDefaults.sheetsTabs),
+  sheetsRead: vi.fn(appsDefaults.sheetsRead),
+  sheetsAppend: vi.fn<
+    (input: RouterInputs["sheets"]["appendRow"]) => ReturnType<typeof appsDefaults.sheetsAppend>
+  >(appsDefaults.sheetsAppend),
+  docsList: vi.fn(appsDefaults.docsList),
+  docsRead: vi.fn(appsDefaults.docsRead),
+  docsCreate: vi.fn<
+    (input: RouterInputs["docs"]["create"]) => ReturnType<typeof appsDefaults.docsCreate>
+  >(appsDefaults.docsCreate),
+  meetRecent: vi.fn(appsDefaults.meetRecent),
+  meetCreate: vi.fn(appsDefaults.meetCreate),
+  slackChannels: vi.fn(appsDefaults.slackChannels),
+  slackHistory: vi.fn<
+    (input: RouterInputs["slack"]["history"]) => ReturnType<typeof appsDefaults.slackHistory>
+  >(appsDefaults.slackHistory),
+  slackPost: vi.fn<
+    (input: RouterInputs["slack"]["post"]) => ReturnType<typeof appsDefaults.slackPost>
+  >(appsDefaults.slackPost),
+  githubMine: vi.fn<
+    (input: RouterInputs["github"]["mine"]) => ReturnType<typeof appsDefaults.githubMine>
+  >(appsDefaults.githubMine),
+  githubCreate: vi.fn<
+    (input: RouterInputs["github"]["createIssue"]) => ReturnType<typeof appsDefaults.githubCreate>
+  >(appsDefaults.githubCreate),
+  jiraMine: vi.fn(appsDefaults.jiraMine),
+  jiraProjects: vi.fn(appsDefaults.jiraProjects),
+  jiraTransitions: vi.fn<
+    (input: RouterInputs["jira"]["transitions"]) => ReturnType<typeof appsDefaults.jiraTransitions>
+  >(appsDefaults.jiraTransitions),
+  jiraCreate: vi.fn<
+    (input: RouterInputs["jira"]["create"]) => ReturnType<typeof appsDefaults.jiraCreate>
+  >(appsDefaults.jiraCreate),
+  jiraTransition: vi.fn<
+    (input: RouterInputs["jira"]["transition"]) => ReturnType<typeof appsDefaults.jiraTransition>
+  >(appsDefaults.jiraTransition),
 };
 
 function options(key: string, queryFn: () => Promise<unknown>) {
@@ -831,6 +998,27 @@ export const fakeTrpc = {
     sessions: procedure("ai.sessions", () => api.aiSessions()),
     session: procedure("ai.session", (input: { id: string }) => api.aiSession(input)),
     recentActions: procedure("ai.recentActions", () => api.aiRecentActions()),
+  },
+  drive: { list: procedure("drive.list", api.driveList) },
+  sheets: {
+    list: procedure("sheets.list", () => api.sheetsList()),
+    tabs: procedure("sheets.tabs", () => api.sheetsTabs()),
+    read: procedure("sheets.read", () => api.sheetsRead()),
+  },
+  docs: {
+    list: procedure("docs.list", () => api.docsList()),
+    read: procedure("docs.read", () => api.docsRead()),
+  },
+  meet: { recent: procedure("meet.recent", () => api.meetRecent()) },
+  slack: {
+    channels: procedure("slack.channels", () => api.slackChannels()),
+    history: procedure("slack.history", api.slackHistory),
+  },
+  github: { mine: procedure("github.mine", api.githubMine) },
+  jira: {
+    mine: procedure("jira.mine", () => api.jiraMine()),
+    projects: procedure("jira.projects", () => api.jiraProjects()),
+    transitions: procedure("jira.transitions", api.jiraTransitions),
   },
 } as unknown as RouterContext["trpc"];
 
@@ -902,6 +1090,24 @@ export const fakeClient = {
     denyAction: { mutate: (input: { messageId: string }) => api.aiDeny(input) },
     editAction: { mutate: (input: Parameters<typeof api.aiEdit>[0]) => api.aiEdit(input) },
     deleteSession: { mutate: (input: { id: string }) => api.aiDeleteSession(input) },
+  },
+  drive: { list: { query: (input: RouterInputs["drive"]["list"]) => api.driveList(input) } },
+  sheets: {
+    appendRow: { mutate: (input: RouterInputs["sheets"]["appendRow"]) => api.sheetsAppend(input) },
+  },
+  docs: { create: { mutate: (input: RouterInputs["docs"]["create"]) => api.docsCreate(input) } },
+  meet: { create: { mutate: () => api.meetCreate() } },
+  slack: { post: { mutate: (input: RouterInputs["slack"]["post"]) => api.slackPost(input) } },
+  github: {
+    createIssue: {
+      mutate: (input: RouterInputs["github"]["createIssue"]) => api.githubCreate(input),
+    },
+  },
+  jira: {
+    create: { mutate: (input: RouterInputs["jira"]["create"]) => api.jiraCreate(input) },
+    transition: {
+      mutate: (input: RouterInputs["jira"]["transition"]) => api.jiraTransition(input),
+    },
   },
   user: {
     dismissChecklist: { mutate: () => api.dismissChecklist() },
@@ -984,6 +1190,14 @@ export function resetApi() {
   ai.state = fakeAiProviders();
   for (const [name, impl] of Object.entries(assistantDefaults)) {
     const fn = api[name as keyof typeof assistantDefaults] as unknown as {
+      mockReset: () => void;
+      mockImplementation: (f: unknown) => void;
+    };
+    fn.mockReset();
+    fn.mockImplementation(impl);
+  }
+  for (const [name, impl] of Object.entries(appsDefaults)) {
+    const fn = api[name as keyof typeof appsDefaults] as unknown as {
       mockReset: () => void;
       mockImplementation: (f: unknown) => void;
     };
