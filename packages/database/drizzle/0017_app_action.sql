@@ -1,0 +1,1 @@
+ALTER TYPE "public"."history_action" ADD VALUE 'app_action' BEFORE 'priority_assigned';

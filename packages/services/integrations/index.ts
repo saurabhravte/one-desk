@@ -41,9 +41,16 @@ import {
 /** A connect link not finished within this long is treated as abandoned. */
 export const PENDING_CONNECT_TTL_MS = 60 * 60_000;
 
-const PLUGIN: Record<ConnectableProvider, CorsairPluginId> = {
+export const PLUGIN: Record<ConnectableProvider, CorsairPluginId> = {
   gmail: "gmail",
   google_calendar: "googlecalendar",
+  google_drive: "googledrive",
+  google_sheets: "googlesheets",
+  google_docs: "googledocs",
+  google_meet: "googlemeet",
+  slack: "slack",
+  github: "github",
+  jira: "jira",
 };
 
 const RECONNECT_MESSAGE = (name: string) =>

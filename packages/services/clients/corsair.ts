@@ -35,17 +35,33 @@ import {
   toExpressHandler,
   type ExpressHandler,
 } from "corsair";
+import { github } from "@corsair-dev/github";
 import { gmail } from "@corsair-dev/gmail";
 import { googlecalendar } from "@corsair-dev/googlecalendar";
+import { googledocs } from "@corsair-dev/googledocs";
+import { googledrive } from "@corsair-dev/googledrive";
+import { googlemeet } from "@corsair-dev/googlemeet";
+import { googlesheets } from "@corsair-dev/googlesheets";
+import { jira } from "@corsair-dev/jira";
+import { slack } from "@corsair-dev/slack";
 import { FILE_OUTPUT_MAX_BYTES, setFileSink, type FileOutput } from "corsair/http";
 import { env } from "../env";
 
 /** Corsair plugin ids we register. */
-export type CorsairPluginId = "gmail" | "googlecalendar";
 export const CORSAIR_PLUGIN_IDS = [
   "gmail",
   "googlecalendar",
-] as const satisfies readonly CorsairPluginId[];
+  "googledrive",
+  "googlesheets",
+  "googledocs",
+  "googlemeet",
+  "slack",
+  "github",
+  "jira",
+] as const;
+export type CorsairPluginId = (typeof CORSAIR_PLUGIN_IDS)[number];
+/** The Phase 6 apps, reached through the generic AppsGateway. */
+export type AppPluginId = Exclude<CorsairPluginId, "gmail" | "googlecalendar">;
 
 /** Where one app stands for a person, as Corsair reports it. */
 export type CorsairConnectionState = "connected" | "missing_credentials" | "not_connected";
@@ -272,6 +288,7 @@ function build(secrets: CorsairSecrets) {
   const gmailPermissions = {
     permissions: { mode: "cautious" as const, overrides: { "drafts.delete": "allow" as const } },
   };
+  const cautious = { permissions: { mode: "cautious" as const } };
   // D89: Delete event (events.delete, destructive) for people; still denied to the assistant.
   const calendarPermissions = {
     permissions: { mode: "cautious" as const, overrides: { "events.delete": "allow" as const } },
@@ -281,7 +298,19 @@ function build(secrets: CorsairSecrets) {
     database: getCorsairPool(),
     kek: secrets.kek,
     encryptDataAtRest: true,
-    plugins: [gmail(gmailPermissions), googlecalendar(calendarPermissions)],
+    // Phase 6 apps: cautious for people (reads and writes; nothing destructive is used),
+    // strict for the assistant, whose writes are held for approval (D94).
+    plugins: [
+      gmail(gmailPermissions),
+      googlecalendar(calendarPermissions),
+      googledrive(cautious),
+      googlesheets(cautious),
+      googledocs(cautious),
+      googlemeet(cautious),
+      slack(cautious),
+      github(cautious),
+      jira(cautious),
+    ],
     permissions: { mode: "asynchronous", timeout: "15m", onTimeout: "deny" },
     // Held assistant actions are reviewed in OneDesk's own chat (Phase 5), not on the Hub:
     // the link names the held record, so the assistant can show it as a preview card.
@@ -311,9 +340,10 @@ export function createCorsairGateway(s: CorsairSecrets): CorsairGateway {
 export function createCorsairClients(s: CorsairSecrets): {
   gateway: CorsairGateway;
   approvals: ApprovalGateway;
+  apps: AppsGateway;
 } {
   const corsair = build(s);
-  return { gateway: gatewayFor(corsair), approvals: approvalsFor(corsair) };
+  return { gateway: gatewayFor(corsair), approvals: approvalsFor(corsair), apps: appsFor(corsair) };
 }
 
 function gatewayFor(corsair: CorsairInstance): CorsairGateway {
@@ -637,6 +667,84 @@ function approvalsFor(corsair: CorsairInstance): ApprovalGateway {
       return out.result;
     },
   };
+}
+
+/**
+ * The Phase 6 apps (Drive, Sheets, Docs, Meet, Slack, GitHub, Jira) through one call:
+ * `call(person, plugin, "group.method", args)` runs that plugin's endpoint for that person
+ * only (`withTenant`). Each app's service (packages/services/<app>) types its own calls
+ * and reads only the fields it needs from the answer. Only allowlisted endpoints may be
+ * called (APP_ENDPOINTS), so no caller can reach anything else.
+ */
+export interface AppsGateway {
+  call(tenantId: string, plugin: AppPluginId, endpoint: string, args: object): Promise<unknown>;
+}
+
+/** Every endpoint OneDesk uses, per app. Anything else is refused before Corsair. */
+export const APP_ENDPOINTS: Record<AppPluginId, readonly string[]> = {
+  googledrive: ["files.list", "files.get"],
+  googlesheets: [
+    "spreadsheets.list",
+    "sheets.listSheetsInSpreadsheet",
+    "values.get",
+    "values.append",
+  ],
+  googledocs: [
+    "documents.searchDocuments",
+    "documents.getDocumentPlaintext",
+    "documents.createDocumentMarkdown",
+  ],
+  googlemeet: ["spaces.create", "conferenceRecords.list"],
+  slack: ["channels.list", "channels.getHistory", "messages.post", "users.get", "auth.test"],
+  github: ["search.issues", "issues.create", "users.getAuthenticated"],
+  jira: [
+    "issues.search",
+    "issues.create",
+    "issues.getTransitions",
+    "issues.transition",
+    "projects.list",
+    "users.getCurrent",
+  ],
+};
+
+export function assertAppEndpoint(plugin: AppPluginId, endpoint: string): void {
+  if (!APP_ENDPOINTS[plugin]?.includes(endpoint)) {
+    throw new Error(`endpoint not allowed: ${plugin}.${endpoint}`);
+  }
+}
+
+function appsFor(corsair: CorsairInstance): AppsGateway {
+  return {
+    async call(tenantId, plugin, endpoint, args) {
+      assertAppEndpoint(plugin, endpoint);
+      const [group, method] = endpoint.split(".") as [string, string];
+      const api = (
+        corsair.withTenant(tenantId, { connectLinks: false }) as unknown as Record<
+          string,
+          { api: Record<string, Record<string, (a: object) => Promise<unknown>>> }
+        >
+      )[plugin]?.api;
+      const fn = api?.[group]?.[method];
+      if (typeof fn !== "function") throw new Error(`endpoint missing: ${plugin}.${endpoint}`);
+      return fn(args);
+    },
+  };
+}
+
+let apps: AppsGateway | null | undefined;
+
+/** The apps gateway, or null when Corsair isn't configured on this server. */
+export function getApps(): AppsGateway | null {
+  if (apps === undefined) {
+    const s = secrets();
+    apps = s ? appsFor(instanceFor(s)) : null;
+  }
+  return apps;
+}
+
+/** Tests only: swap in a fake (or null); undefined resets. */
+export function setAppsForTests(fake: AppsGateway | null | undefined): void {
+  apps = fake;
 }
 
 let approvals: ApprovalGateway | null | undefined;

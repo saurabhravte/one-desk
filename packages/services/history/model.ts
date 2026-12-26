@@ -19,6 +19,7 @@ export const historyActions = [
   "invite_sent",
   "ai_session_started",
   "ai_action",
+  "app_action",
   "priority_assigned",
   "priority_overridden",
   "filter_applied",

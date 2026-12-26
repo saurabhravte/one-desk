@@ -119,7 +119,7 @@ describe("nextStatus", () => {
 });
 
 describe("overview", () => {
-  it("lists every app; only Gmail and Calendar can be connected today", async () => {
+  it("lists every app, and all of them can be connected (Phase 6)", async () => {
     const userId = await seedUser();
     const overview = integrationsOverviewSchema.parse(await service.overview(userId));
     expect(overview.configured).toBe(true);
@@ -134,10 +134,7 @@ describe("overview", () => {
       "github",
       "jira",
     ]);
-    expect(overview.apps.filter((a) => a.available).map((a) => a.name)).toEqual([
-      "Gmail",
-      "Google Calendar",
-    ]);
+    expect(overview.apps.every((a) => a.available)).toBe(true);
     expect(overview.apps.every((a) => a.status === "not_connected")).toBe(true);
   });
 

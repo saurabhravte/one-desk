@@ -15,8 +15,8 @@ export const providers = [
 export const providerSchema = z.enum(providers);
 export type Provider = z.infer<typeof providerSchema>;
 
-/** Apps people can connect today (Phase 2). The rest show as "Coming soon". */
-export const connectableProviders = ["gmail", "google_calendar"] as const;
+/** Apps people can connect: Gmail and Calendar (Phase 2), the rest since Phase 6. */
+export const connectableProviders = providers;
 export const connectableProviderSchema = z.enum(connectableProviders);
 export type ConnectableProvider = z.infer<typeof connectableProviderSchema>;
 

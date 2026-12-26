@@ -7,7 +7,13 @@
  */
 import { randomBytes } from "node:crypto";
 import { vi } from "vitest";
-import { isAgentContext, type ApprovalGateway, type HeldAction } from "./clients/corsair";
+import {
+  assertAppEndpoint,
+  isAgentContext,
+  type ApprovalGateway,
+  type AppsGateway,
+  type HeldAction,
+} from "./clients/corsair";
 import type {
   CalendarApiEvent,
   CalendarGateway,
@@ -588,4 +594,56 @@ function guardAgentWrites(
       return original(tenant, ...rest);
     });
   }
+}
+
+// ── the Phase 6 apps ────────────────────────────────────────────────────────────
+
+/** Endpoints that write (held for the assistant, like Corsair's strict mode). */
+const APP_WRITES = new Set([
+  "googlesheets.values.append",
+  "googledocs.documents.createDocumentMarkdown",
+  "googlemeet.spaces.create",
+  "slack.messages.post",
+  "github.issues.create",
+  "jira.issues.create",
+  "jira.issues.transition",
+]);
+
+/**
+ * A fake AppsGateway: answers from `handlers["plugin.endpoint"]`, records every call
+ * (tenant, plugin, endpoint, args), refuses endpoints off the allowlist like the real one,
+ * and holds writes made inside `runAsAgent` through the given approvals.
+ */
+export function createFakeApps(
+  handlers: Record<string, (args: Record<string, unknown>, tenant: string) => unknown> = {},
+  approvals?: FakeApprovals,
+) {
+  const calls: {
+    tenant: string;
+    plugin: string;
+    endpoint: string;
+    args: Record<string, unknown>;
+  }[] = [];
+  const gateway: AppsGateway = {
+    call: vi.fn(async (tenant, plugin, endpoint, args) => {
+      assertAppEndpoint(plugin, endpoint);
+      const key = `${plugin}.${endpoint}`;
+      const run = async () => {
+        calls.push({ tenant, plugin, endpoint, args: args as Record<string, unknown> });
+        const handler = handlers[key];
+        if (!handler) throw new Error(`no fake for ${key}`);
+        return handler(args as Record<string, unknown>, tenant);
+      };
+      if (isAgentContext() && APP_WRITES.has(key)) {
+        if (!approvals) {
+          const error = new Error(`Action '${endpoint}' is not allowed.`);
+          error.name = "PermissionDeniedError";
+          throw error;
+        }
+        return approvals.hold(tenant, plugin, endpoint, run);
+      }
+      return run();
+    }),
+  };
+  return { gateway, calls, handlers };
 }

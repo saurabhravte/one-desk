@@ -8,8 +8,19 @@ import { useFinishConnect } from "~/hooks/api/integrations";
 import { replaceUrl } from "~/lib/browser";
 import { errorMessage } from "~/lib/error-message";
 import { notify } from "~/lib/notify";
+import type { Provider } from "./apps";
 
-const NAMES = { gmail: "Gmail", google_calendar: "Google Calendar" } as const;
+const NAMES: Record<Provider, string> = {
+  gmail: "Gmail",
+  google_calendar: "Google Calendar",
+  google_meet: "Google Meet",
+  google_drive: "Google Drive",
+  google_sheets: "Google Sheets",
+  google_docs: "Google Docs",
+  slack: "Slack",
+  github: "GitHub",
+  jira: "Jira",
+};
 
 /**
  * /app/integrations/return (D75): Corsair's Hub sends everyone back to this one

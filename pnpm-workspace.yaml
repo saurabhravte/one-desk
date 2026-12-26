@@ -61,6 +61,7 @@ minimumReleaseAgeExclude:
   - "@trpc/server@11.36.7"
   - "@trpc/tanstack-react-query@11.36.7"
   - next@16.5.1
+  - "@corsair-dev/googlesheets@0.1.14"
 
 permissions:
   "@trpc/client":

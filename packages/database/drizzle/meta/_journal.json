@@ -120,6 +120,13 @@
       "when": 1798180061631,
       "tag": "0016_agent_security",
       "breakpoints": true
+    },
+    {
+      "idx": 17,
+      "version": "7",
+      "when": 1798257247766,
+      "tag": "0017_app_action",
+      "breakpoints": true
     }
   ]
 }

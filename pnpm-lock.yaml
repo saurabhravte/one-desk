@@ -529,7 +529,7 @@ importers:
         version: 18.0.10
       drizzle-orm:
         specifier: 0.45.4
-        version: 0.45.4(@types/pg@8.23.1)(pg@8.23.1)
+        version: 0.45.4(@opentelemetry/api@1.10.0)(@types/pg@8.23.1)(kysely@0.28.20)(pg@8.23.1)
       pg:
         specifier: ^8.23.1
         version: 8.23.1
@@ -563,7 +563,7 @@ importers:
         version: 8.4.1(@types/node@26.6.11)(esbuild@0.28.2)(jiti@2.7.0)(tsx@4.23.15)(yaml@2.9.1)
       vitest:
         specifier: ^5.1.2
-        version: 5.1.2(@types/node@26.6.11)(jsdom@31.0.1)(vite@8.4.1(@types/node@26.6.11)(esbuild@0.28.2)(jiti@2.7.0)(tsx@4.23.15)(yaml@2.9.1))
+        version: 5.1.2(@opentelemetry/api@1.10.0)(@types/node@26.6.11)(jsdom@31.0.1)(vite@8.4.1(@types/node@26.6.11)(esbuild@0.28.2)(jiti@2.7.0)(tsx@4.23.15)(yaml@2.9.1))
 
   packages/eslint-config:
     devDependencies:
@@ -630,19 +630,40 @@ importers:
         version: 8.4.1(@types/node@26.6.11)(esbuild@0.28.2)(jiti@2.7.0)(tsx@4.23.15)(yaml@2.9.1)
       vitest:
         specifier: ^5.1.2
-        version: 5.1.2(@types/node@26.6.11)(jsdom@31.0.1)(vite@8.4.1(@types/node@26.6.11)(esbuild@0.28.2)(jiti@2.7.0)(tsx@4.23.15)(yaml@2.9.1))
+        version: 5.1.2(@opentelemetry/api@1.10.0)(@types/node@26.6.11)(jsdom@31.0.1)(vite@8.4.1(@types/node@26.6.11)(esbuild@0.28.2)(jiti@2.7.0)(tsx@4.23.15)(yaml@2.9.1))
 
   packages/services:
     dependencies:
       '@clerk/backend':
         specifier: ^3.36.2
         version: 3.36.2(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
+      '@corsair-dev/github':
+        specifier: 0.1.27
+        version: 0.1.27(corsair@0.2.69(react@19.3.1))(zod@4.6.7)
       '@corsair-dev/gmail':
         specifier: 0.1.16
         version: 0.1.16(corsair@0.2.69(react@19.3.1))(zod@4.6.7)
       '@corsair-dev/googlecalendar':
         specifier: 0.1.11
         version: 0.1.11(corsair@0.2.69(react@19.3.1))(zod@4.6.7)
+      '@corsair-dev/googledocs':
+        specifier: 0.1.7
+        version: 0.1.7(corsair@0.2.69(react@19.3.1))(zod@4.6.7)
+      '@corsair-dev/googledrive':
+        specifier: 0.1.12
+        version: 0.1.12(corsair@0.2.69(react@19.3.1))(zod@4.6.7)
+      '@corsair-dev/googlemeet':
+        specifier: 0.1.3
+        version: 0.1.3(corsair@0.2.69(react@19.3.1))(zod@4.6.7)
+      '@corsair-dev/googlesheets':
+        specifier: 0.1.14
+        version: 0.1.14(corsair@0.2.69(react@19.3.1))(zod@4.6.7)
+      '@corsair-dev/jira':
+        specifier: 0.1.9
+        version: 0.1.9(corsair@0.2.69(react@19.3.1))(zod@4.6.7)
+      '@corsair-dev/slack':
+        specifier: 0.1.20
+        version: 0.1.20(corsair@0.2.69(react@19.3.1))(zod@4.6.7)
       '@repo/database':
         specifier: workspace:*
         version: link:../database
@@ -682,7 +703,7 @@ importers:
         version: 8.4.1(@types/node@26.6.11)(esbuild@0.28.2)(jiti@2.7.0)(tsx@4.23.15)(yaml@2.9.1)
       vitest:
         specifier: ^5.1.2
-        version: 5.1.2(@types/node@26.6.11)(jsdom@31.0.1)(vite@8.4.1(@types/node@26.6.11)(esbuild@0.28.2)(jiti@2.7.0)(tsx@4.23.15)(yaml@2.9.1))
+        version: 5.1.2(@opentelemetry/api@1.10.0)(@types/node@26.6.11)(jsdom@31.0.1)(vite@8.4.1(@types/node@26.6.11)(esbuild@0.28.2)(jiti@2.7.0)(tsx@4.23.15)(yaml@2.9.1))
 
   packages/trpc:
     dependencies:
@@ -694,13 +715,13 @@ importers:
         version: link:../services
       '@trpc/client':
         specifier: 11.36.7
-        version: 11.36.7(@trpc/server@11.36.7(@types/express@5.0.6)(next@16.5.1(@babel/core@7.29.17(supports-color@7.2.0))(@types/node@26.6.11)(react-dom@19.3.1(react@19.3.1))(react@19.3.1))(typescript@6.0.3))(typescript@6.0.3)
+        version: 11.36.7(@trpc/server@11.36.7(@types/express@5.0.6)(next@16.5.1(@babel/core@7.29.17(supports-color@7.2.0))(@opentelemetry/api@1.10.0)(@types/node@26.6.11)(react-dom@19.3.1(react@19.3.1))(react@19.3.1))(typescript@6.0.3))(typescript@6.0.3)
       '@trpc/server':
         specifier: 11.36.7
-        version: 11.36.7(@types/express@5.0.6)(next@16.5.1(@babel/core@7.29.17(supports-color@7.2.0))(@types/node@26.6.11)(react-dom@19.3.1(react@19.3.1))(react@19.3.1))(typescript@6.0.3)
+        version: 11.36.7(@types/express@5.0.6)(next@16.5.1(@babel/core@7.29.17(supports-color@7.2.0))(@opentelemetry/api@1.10.0)(@types/node@26.6.11)(react-dom@19.3.1(react@19.3.1))(react@19.3.1))(typescript@6.0.3)
       trpc-to-openapi:
         specifier: ^3.5.0
-        version: 3.5.0(@trpc/server@11.36.7(@types/express@5.0.6)(next@16.5.1(@babel/core@7.29.17(supports-color@7.2.0))(@types/node@26.6.11)(react-dom@19.3.1(react@19.3.1))(react@19.3.1))(typescript@6.0.3))(zod-openapi@5.4.6(zod@4.6.7))(zod@4.6.7)
+        version: 3.5.0(@trpc/server@11.36.7(@types/express@5.0.6)(next@16.5.1(@babel/core@7.29.17(supports-color@7.2.0))(@opentelemetry/api@1.10.0)(@types/node@26.6.11)(react-dom@19.3.1(react@19.3.1))(react@19.3.1))(typescript@6.0.3))(zod-openapi@5.4.6(zod@4.6.7))(zod@4.6.7)
       zod:
         specifier: ^4.6.7
         version: 4.6.7
@@ -731,7 +752,7 @@ importers:
         version: 8.4.1(@types/node@26.6.11)(esbuild@0.28.2)(jiti@2.7.0)(tsx@4.23.15)(yaml@2.9.1)
       vitest:
         specifier: ^5.1.2
-        version: 5.1.2(@types/node@26.6.11)(jsdom@31.0.1)(vite@8.4.1(@types/node@26.6.11)(esbuild@0.28.2)(jiti@2.7.0)(tsx@4.23.15)(yaml@2.9.1))
+        version: 5.1.2(@opentelemetry/api@1.10.0)(@types/node@26.6.11)(jsdom@31.0.1)(vite@8.4.1(@types/node@26.6.11)(esbuild@0.28.2)(jiti@2.7.0)(tsx@4.23.15)(yaml@2.9.1))
 
   packages/typescript-config: {}
 
@@ -888,6 +909,12 @@ packages:
     cpu: [x64]
     os: [win32]
 
+  '@corsair-dev/github@0.1.27':
+    resolution: {integrity: sha512-9iYbpbmI/iZYmgM/e19ySC9nr6oPnVrEkbGnxenoC2KCvhYAS359EOe3G/0Ebc5uPeIuklyR641PT8N6dFUaRw==}
+    peerDependencies:
+      corsair: '>=0.2.69'
+      zod: ^4.1.13
+
   '@corsair-dev/gmail@0.1.16':
     resolution: {integrity: sha512-nXQskWbTlAMEThHPy9WLK9EI538/SN55AKReCO/Y22rzYTEdp9LK09n0l3FCOhRCjOn2UN2GNn/juqqP5g2LBA==}
     peerDependencies:
@@ -898,6 +925,42 @@ packages:
     resolution: {integrity: sha512-34+tWiKQB02FIjMMS4zRsbTiyoiHekz5pmcUgxCb9p0tLgC7hSXd1LkuvlsDej1RP2gScTJ+AlK5egcMdEJvPg==}
     peerDependencies:
       corsair: '>=0.1.120'
+      zod: ^4.1.13
+
+  '@corsair-dev/googledocs@0.1.7':
+    resolution: {integrity: sha512-DGxzqyq4QOvEIY65LQTAppHH+xPC/a7F6fo1N5dYcusmy2KGynp5GnoRQkI+TRBvFElRxi4LyoaUpByi9yNLww==}
+    peerDependencies:
+      corsair: '>=0.2.13'
+      zod: ^4.1.13
+
+  '@corsair-dev/googledrive@0.1.12':
+    resolution: {integrity: sha512-7pyV/nxa0u1/rArL/KBgSvtRvLi1F55KL5QYl2sWCNq8DzilzuSREPidAjQA8P+9uSC1gpv9LvSkB/CiB0tPMw==}
+    peerDependencies:
+      corsair: '>=0.1.202'
+      zod: ^4.1.13
+
+  '@corsair-dev/googlemeet@0.1.3':
+    resolution: {integrity: sha512-xmg7j7gYwJYlWPUjMLi/qGp2UcJy5lNlatxMY2GVKic5vsuoOLDqP02swfzPAAMoENoASRlEuDbYAoOsBCLEZw==}
+    peerDependencies:
+      corsair: '>=0.1.120'
+      zod: ^4.1.13
+
+  '@corsair-dev/googlesheets@0.1.14':
+    resolution: {integrity: sha512-LGxPdUTX843jL/bAJn9bEZkfk8pwrXSdIGoPFkbyRwVk1TxV8czZRQ8h95I2oiVF1R3cWkTueuF3YLGWtTe97w==}
+    peerDependencies:
+      corsair: '>=0.1.120'
+      zod: ^4.1.13
+
+  '@corsair-dev/jira@0.1.9':
+    resolution: {integrity: sha512-5TojqdgOUlOxutKLDc8hUTMBpUnrcbEpBm+qlEf0d4gb1fYh4Kp8ehcj5bozjuMI3ZiMQ7faAl1gcWAZftBumw==}
+    peerDependencies:
+      corsair: '>=0.1.0'
+      zod: ^4.1.13
+
+  '@corsair-dev/slack@0.1.20':
+    resolution: {integrity: sha512-CRWSBvg/YyH7ybkecZPCB4nGKzRappNUDqEUk00yWZvB9+CHikFeUZc36rpU5E4fOxocyKQbaaBmYDEziX4N7g==}
+    peerDependencies:
+      corsair: '>=0.2.69'
       zod: ^4.1.13
 
   '@dabh/diagnostics@2.0.9':
@@ -6070,12 +6133,47 @@ snapshots:
   '@corsair-dev/frpc-win32-x64@0.1.117':
     optional: true
 
+  '@corsair-dev/github@0.1.27(corsair@0.2.69(react@19.3.1))(zod@4.6.7)':
+    dependencies:
+      corsair: 0.2.69(react@19.3.1)
+      zod: 4.6.7
+
   '@corsair-dev/gmail@0.1.16(corsair@0.2.69(react@19.3.1))(zod@4.6.7)':
     dependencies:
       corsair: 0.2.69(react@19.3.1)
       zod: 4.6.7
 
   '@corsair-dev/googlecalendar@0.1.11(corsair@0.2.69(react@19.3.1))(zod@4.6.7)':
+    dependencies:
+      corsair: 0.2.69(react@19.3.1)
+      zod: 4.6.7
+
+  '@corsair-dev/googledocs@0.1.7(corsair@0.2.69(react@19.3.1))(zod@4.6.7)':
+    dependencies:
+      corsair: 0.2.69(react@19.3.1)
+      zod: 4.6.7
+
+  '@corsair-dev/googledrive@0.1.12(corsair@0.2.69(react@19.3.1))(zod@4.6.7)':
+    dependencies:
+      corsair: 0.2.69(react@19.3.1)
+      zod: 4.6.7
+
+  '@corsair-dev/googlemeet@0.1.3(corsair@0.2.69(react@19.3.1))(zod@4.6.7)':
+    dependencies:
+      corsair: 0.2.69(react@19.3.1)
+      zod: 4.6.7
+
+  '@corsair-dev/googlesheets@0.1.14(corsair@0.2.69(react@19.3.1))(zod@4.6.7)':
+    dependencies:
+      corsair: 0.2.69(react@19.3.1)
+      zod: 4.6.7
+
+  '@corsair-dev/jira@0.1.9(corsair@0.2.69(react@19.3.1))(zod@4.6.7)':
+    dependencies:
+      corsair: 0.2.69(react@19.3.1)
+      zod: 4.6.7
+
+  '@corsair-dev/slack@0.1.20(corsair@0.2.69(react@19.3.1))(zod@4.6.7)':
     dependencies:
       corsair: 0.2.69(react@19.3.1)
       zod: 4.6.7
@@ -7760,24 +7858,12 @@ snapshots:
       '@trpc/server': 11.36.7(@types/express@5.0.6)(next@16.5.1(@babel/core@7.29.17(supports-color@7.2.0))(@opentelemetry/api@1.10.0)(@types/node@26.6.11)(react-dom@19.3.1(react@19.3.1))(react@19.3.1))(typescript@6.0.3)
       typescript: 6.0.3
 
-  '@trpc/client@11.36.7(@trpc/server@11.36.7(@types/express@5.0.6)(next@16.5.1(@babel/core@7.29.17(supports-color@7.2.0))(@types/node@26.6.11)(react-dom@19.3.1(react@19.3.1))(react@19.3.1))(typescript@6.0.3))(typescript@6.0.3)':
-    dependencies:
-      '@trpc/server': 11.36.7(@types/express@5.0.6)(next@16.5.1(@babel/core@7.29.17(supports-color@7.2.0))(@types/node@26.6.11)(react-dom@19.3.1(react@19.3.1))(react@19.3.1))(typescript@6.0.3)
-      typescript: 6.0.3
-
   '@trpc/server@11.36.7(@types/express@5.0.6)(next@16.5.1(@babel/core@7.29.17(supports-color@7.2.0))(@opentelemetry/api@1.10.0)(@types/node@26.6.11)(react-dom@19.3.1(react@19.3.1))(react@19.3.1))(typescript@6.0.3)':
     dependencies:
       typescript: 6.0.3
     optionalDependencies:
       '@types/express': 5.0.6
       next: 16.5.1(@babel/core@7.29.17(supports-color@7.2.0))(@opentelemetry/api@1.10.0)(@types/node@26.6.11)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
-
-  '@trpc/server@11.36.7(@types/express@5.0.6)(next@16.5.1(@babel/core@7.29.17(supports-color@7.2.0))(@types/node@26.6.11)(react-dom@19.3.1(react@19.3.1))(react@19.3.1))(typescript@6.0.3)':
-    dependencies:
-      typescript: 6.0.3
-    optionalDependencies:
-      '@types/express': 5.0.6
-      next: 16.5.1(@babel/core@7.29.17(supports-color@7.2.0))(@types/node@26.6.11)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
 
   '@trpc/tanstack-react-query@11.36.7(@tanstack/react-query@5.108.6(@types/react@19.3.3)(react@19.3.1))(@trpc/client@11.36.7(@trpc/server@11.36.7(@types/express@5.0.6)(next@16.5.1(@babel/core@7.29.17(supports-color@7.2.0))(@opentelemetry/api@1.10.0)(@types/node@26.6.11)(react-dom@19.3.1(react@19.3.1))(react@19.3.1))(typescript@6.0.3))(typescript@6.0.3))(@trpc/server@11.36.7(@types/express@5.0.6)(next@16.5.1(@babel/core@7.29.17(supports-color@7.2.0))(@opentelemetry/api@1.10.0)(@types/node@26.6.11)(react-dom@19.3.1(react@19.3.1))(react@19.3.1))(typescript@6.0.3))(react@19.3.1)(typescript@6.0.3)':
     dependencies:
@@ -8482,9 +8568,11 @@ snapshots:
       esbuild: 0.25.12
       tsx: 4.23.15
 
-  drizzle-orm@0.45.4(@types/pg@8.23.1)(pg@8.23.1):
+  drizzle-orm@0.45.4(@opentelemetry/api@1.10.0)(@types/pg@8.23.1)(kysely@0.28.20)(pg@8.23.1):
     optionalDependencies:
+      '@opentelemetry/api': 1.10.0
       '@types/pg': 8.23.1
+      kysely: 0.28.20
       pg: 8.23.1
 
   dunder-proto@1.0.1:
@@ -9553,33 +9641,6 @@ snapshots:
       - '@types/node'
       - babel-plugin-macros
 
-  next@16.5.1(@babel/core@7.29.17(supports-color@7.2.0))(@types/node@26.6.11)(react-dom@19.3.1(react@19.3.1))(react@19.3.1):
-    dependencies:
-      '@next/env': 16.5.1
-      '@next/safe-image-optimization': 0.0.5
-      '@swc/helpers': 0.5.24
-      baseline-browser-mapping: 2.11.42
-      caniuse-lite: 1.0.30001830
-      postcss: 8.5.23
-      react: 19.3.1
-      react-dom: 19.3.1(react@19.3.1)
-      styled-jsx: 5.1.6(@babel/core@7.29.17(supports-color@7.2.0))(react@19.3.1)
-    optionalDependencies:
-      '@next/swc-darwin-arm64': 16.5.1
-      '@next/swc-darwin-x64': 16.5.1
-      '@next/swc-linux-arm64-gnu': 16.5.1
-      '@next/swc-linux-arm64-musl': 16.5.1
-      '@next/swc-linux-x64-gnu': 16.5.1
-      '@next/swc-linux-x64-musl': 16.5.1
-      '@next/swc-win32-arm64-msvc': 16.5.1
-      '@next/swc-win32-x64-msvc': 16.5.1
-      sharp: 0.35.6(@types/node@26.6.11)
-    transitivePeerDependencies:
-      - '@babel/core'
-      - '@next/safe-image-optimization-wasm32'
-      - '@types/node'
-      - babel-plugin-macros
-
   node-exports-info@1.6.2:
     dependencies:
       array.prototype.flatmap: 1.3.3
@@ -10418,17 +10479,6 @@ snapshots:
     optionalDependencies:
       '@rollup/rollup-linux-x64-gnu': 4.6.1
 
-  trpc-to-openapi@3.5.0(@trpc/server@11.36.7(@types/express@5.0.6)(next@16.5.1(@babel/core@7.29.17(supports-color@7.2.0))(@types/node@26.6.11)(react-dom@19.3.1(react@19.3.1))(react@19.3.1))(typescript@6.0.3))(zod-openapi@5.4.6(zod@4.6.7))(zod@4.6.7):
-    dependencies:
-      '@trpc/server': 11.36.7(@types/express@5.0.6)(next@16.5.1(@babel/core@7.29.17(supports-color@7.2.0))(@types/node@26.6.11)(react-dom@19.3.1(react@19.3.1))(react@19.3.1))(typescript@6.0.3)
-      co-body: 6.2.0
-      h3: 1.15.11
-      openapi3-ts: 4.6.2
-      zod: 4.6.7
-      zod-openapi: 5.4.6(zod@4.6.7)
-    optionalDependencies:
-      '@rollup/rollup-linux-x64-gnu': 4.6.1
-
   ts-api-utils@2.5.0(typescript@6.0.3):
     dependencies:
       typescript: 6.0.3
@@ -10659,28 +10709,6 @@ snapshots:
       why-is-node-running: 3.2.1
     optionalDependencies:
       '@opentelemetry/api': 1.10.0
-      '@types/node': 26.6.11
-      jsdom: 31.0.1
-    transitivePeerDependencies:
-      - msw
-
-  vitest@5.1.2(@types/node@26.6.11)(jsdom@31.0.1)(vite@8.4.1(@types/node@26.6.11)(esbuild@0.28.2)(jiti@2.7.0)(tsx@4.23.15)(yaml@2.9.1)):
-    dependencies:
-      '@types/chai': 5.2.3
-      '@vitest/mocker': 5.1.2(vite@8.4.1(@types/node@26.6.11)(esbuild@0.28.2)(jiti@2.7.0)(tsx@4.23.15)(yaml@2.9.1))
-      chai: 6.3.0
-      es-module-lexer: 2.3.2
-      expect-type: 1.4.0
-      magic-string: 1.4.5
-      obug: 3.0.0
-      picomatch: 4.0.7
-      std-env: 4.3.0
-      tinybench: 6.2.5
-      tinyexec: 1.5.0
-      tinyglobby: 0.2.17
-      vite: 8.4.1(@types/node@26.6.11)(esbuild@0.28.2)(jiti@2.7.0)(tsx@4.23.15)(yaml@2.9.1)
-      why-is-node-running: 3.2.1
-    optionalDependencies:
       '@types/node': 26.6.11
       jsdom: 31.0.1
     transitivePeerDependencies:
