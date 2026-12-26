@@ -17,6 +17,7 @@ import { Checkbox } from "~/components/ui/checkbox";
 import { Input } from "~/components/ui/input";
 import { Label } from "~/components/ui/label";
 import { Textarea } from "~/components/ui/textarea";
+import { APP_INFO } from "~/components/integrations/apps";
 import { useActionDecision, type AgentAction, type AgentMessage } from "~/hooks/api/ai";
 import { dateKey, timeKey, zonedInstant } from "~/lib/calendar-dates";
 import { errorMessage } from "~/lib/error-message";
@@ -25,11 +26,57 @@ import { cn } from "~/lib/utils";
 
 type EmailAction = Extract<AgentAction, { kind: "email" }>;
 type EventAction = Extract<AgentAction, { kind: "event" }>;
+type AppAction = Extract<AgentAction, { kind: "app" }>;
+
+/** The confirm step for each app write the assistant can propose (Phase 6). */
+const APP_CONFIRM: Record<string, { question: string; effect: string; button: string }> = {
+  sheet_append_row: {
+    question: "Add this row to the sheet?",
+    effect: "It goes at the end of the tab straight away, exactly as shown.",
+    button: "Add row",
+  },
+  doc_create: {
+    question: "Create this document?",
+    effect: "It's added to your Google Drive straight away.",
+    button: "Create document",
+  },
+  meet_create: {
+    question: "Make a Google Meet link?",
+    effect: "An empty meeting room is made. Nobody is invited.",
+    button: "Make link",
+  },
+  slack_post: {
+    question: "Post this message in Slack?",
+    effect: "Everyone in the channel sees it straight away.",
+    button: "Post",
+  },
+  github_create_issue: {
+    question: "Open this issue on GitHub?",
+    effect: "People watching the repository are told about it straight away.",
+    button: "Open issue",
+  },
+  jira_create_issue: {
+    question: "Create this issue in Jira?",
+    effect: "It's added to the project straight away.",
+    button: "Create issue",
+  },
+  jira_transition: {
+    question: "Move this Jira issue?",
+    effect: "It changes in Jira straight away, and people watching it are told.",
+    button: "Move issue",
+  },
+};
+const APP_CONFIRM_FALLBACK = {
+  question: "Go ahead with this?",
+  effect: "It happens straight away, exactly as shown.",
+  button: "Go ahead",
+};
 
 /**
- * A proposed email or event (T5.5–T5.7, D18). Nothing happens until the person presses
- * Approve and confirms; then OneDesk runs exactly what the card shows. Recipients the
- * person has never exchanged mail with are flagged (T5.9).
+ * A proposed email, event or app action (T5.5–T5.7, D18, Phase 6). Nothing happens until
+ * the person presses Approve and confirms; then OneDesk runs exactly what the card shows.
+ * Recipients the person has never exchanged mail with are flagged (T5.9). App actions
+ * can't be edited here: cancel and ask again.
  */
 export function ActionCard({ message, sessionId }: { message: AgentMessage; sessionId: string }) {
   const action = message.action!;
@@ -56,8 +103,15 @@ export function ActionCard({ message, sessionId }: { message: AgentMessage; sess
       onError: (error) => notify.error(errorMessage(error, "We couldn't cancel that. Try again.")),
     });
 
-  const title = action.kind === "email" ? "Email to send" : "Event to add";
-  const Icon = action.kind === "email" ? Mail : Calendar;
+  const title =
+    action.kind === "email"
+      ? "Email to send"
+      : action.kind === "event"
+        ? "Event to add"
+        : action.title;
+  const Icon =
+    action.kind === "email" ? Mail : action.kind === "event" ? Calendar : APP_INFO[action.app].Icon;
+  const canEdit = action.kind !== "app";
 
   return (
     <article
@@ -75,7 +129,9 @@ export function ActionCard({ message, sessionId }: { message: AgentMessage; sess
         <StatusChip status={status} />
       </header>
 
-      {editing && status === "pending" ? (
+      {action.kind === "app" ? (
+        <AppPreview action={action} />
+      ) : editing && status === "pending" ? (
         action.kind === "email" ? (
           <EmailEditor
             action={action}
@@ -131,9 +187,11 @@ export function ActionCard({ message, sessionId }: { message: AgentMessage; sess
           <Button size="sm" disabled={busy} onClick={() => setConfirming(true)}>
             {decide.approve.isPending ? "Working…" : "Approve…"}
           </Button>
-          <Button size="sm" variant="outline" disabled={busy} onClick={() => setEditing(true)}>
-            Edit
-          </Button>
+          {canEdit ? (
+            <Button size="sm" variant="outline" disabled={busy} onClick={() => setEditing(true)}>
+              Edit
+            </Button>
+          ) : null}
           <Button size="sm" variant="ghost" disabled={busy} onClick={cancel}>
             Cancel
           </Button>
@@ -146,7 +204,7 @@ export function ActionCard({ message, sessionId }: { message: AgentMessage; sess
             <AlertDialogTitle>{confirmTitle(action)}</AlertDialogTitle>
             <AlertDialogDescription>{confirmText(action)}</AlertDialogDescription>
           </AlertDialogHeader>
-          {action.unfamiliar.length > 0 ? (
+          {action.kind !== "app" && action.unfamiliar.length > 0 ? (
             <p className="text-small text-destructive flex items-start gap-2">
               <WarningTriangle aria-hidden className="mt-0.5 shrink-0" />
               You&apos;ve never exchanged mail with {action.unfamiliar.join(", ")}. Check{" "}
@@ -157,7 +215,11 @@ export function ActionCard({ message, sessionId }: { message: AgentMessage; sess
           <AlertDialogFooter>
             <AlertDialogCancel>Go back</AlertDialogCancel>
             <AlertDialogAction onClick={approve}>
-              {action.kind === "email" ? "Send" : "Add event"}
+              {action.kind === "email"
+                ? "Send"
+                : action.kind === "event"
+                  ? "Add event"
+                  : (APP_CONFIRM[action.operation] ?? APP_CONFIRM_FALLBACK).button}
             </AlertDialogAction>
           </AlertDialogFooter>
         </AlertDialogContent>
@@ -167,6 +229,8 @@ export function ActionCard({ message, sessionId }: { message: AgentMessage; sess
 }
 
 function confirmTitle(action: AgentAction): string {
+  if (action.kind === "app")
+    return (APP_CONFIRM[action.operation] ?? APP_CONFIRM_FALLBACK).question;
   if (action.kind === "email") {
     const all = [...action.to, ...action.cc];
     return `Send this email to ${all.length === 1 ? all[0] : `${all.length} people`}?`;
@@ -177,6 +241,7 @@ function confirmTitle(action: AgentAction): string {
 }
 
 function confirmText(action: AgentAction): string {
+  if (action.kind === "app") return (APP_CONFIRM[action.operation] ?? APP_CONFIRM_FALLBACK).effect;
   if (action.kind === "email") return "It goes from your Gmail straight away, exactly as shown.";
   return action.guests.length
     ? "Google emails the invitation to your guests straight away."
@@ -251,6 +316,24 @@ function EmailPreview({ action }: { action: EmailAction }) {
       <dd className="bg-muted/50 text-small max-h-64 overflow-y-auto rounded-lg p-3 whitespace-pre-wrap">
         {action.body}
       </dd>
+    </dl>
+  );
+}
+
+function AppPreview({ action }: { action: AppAction }) {
+  return (
+    <dl className="flex flex-col gap-2">
+      {action.lines.map((line) => (
+        <div key={line.label} className="flex gap-1.5">
+          <dt className="text-meta text-muted-foreground w-20 shrink-0">{line.label}</dt>
+          <dd className="text-small min-w-0 wrap-break-word">{line.value}</dd>
+        </div>
+      ))}
+      {action.body ? (
+        <dd className="bg-muted/50 text-small max-h-64 overflow-y-auto rounded-lg p-3 wrap-break-word whitespace-pre-wrap">
+          {action.body}
+        </dd>
+      ) : null}
     </dl>
   );
 }

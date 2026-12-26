@@ -29,9 +29,30 @@ export const eventActionSchema = z.object({
   unfamiliar: z.array(z.string()),
 });
 
+/** A write in one of the Phase 6 apps (a Slack message, a GitHub issue, a sheet row…). */
+export const appActionSchema = z.object({
+  kind: z.literal("app"),
+  app: z.enum([
+    "google_drive",
+    "google_sheets",
+    "google_docs",
+    "google_meet",
+    "slack",
+    "github",
+    "jira",
+  ]),
+  operation: z.string(),
+  title: z.string(),
+  lines: z.array(z.object({ label: z.string(), value: z.string() })),
+  /** A message, description or document text, shown in full. */
+  body: z.string().nullable(),
+  unfamiliar: z.array(z.string()),
+});
+
 export const agentActionSchema = z.discriminatedUnion("kind", [
   emailActionSchema,
   eventActionSchema,
+  appActionSchema,
 ]);
 export type AgentAction = z.infer<typeof agentActionSchema>;
 

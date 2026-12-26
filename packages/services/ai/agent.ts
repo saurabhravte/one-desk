@@ -55,6 +55,16 @@ import {
 } from "./agent-model";
 import type AiService from "./index";
 import { parseJson } from "./priority";
+import {
+  APP_TOOLS,
+  appOutcome,
+  appToolsFor,
+  isAppTool,
+  planAppProposal,
+  runAppRead,
+  type AppToolName,
+  type AppToolset,
+} from "./app-tools";
 import { agentSystem, stepSchema, untrusted } from "./prompts";
 import {
   PROPOSING_TOOLS,
@@ -83,7 +93,12 @@ type StoredEmail = Extract<AgentAction, { kind: "email" }> & {
   mode: ComposeMode;
 };
 type StoredEvent = Extract<AgentAction, { kind: "event" }>;
-type Stored = StoredEmail | StoredEvent;
+/** A Phase 6 app write: the card, plus the exact call Corsair holds. */
+type StoredApp = Extract<AgentAction, { kind: "app" }> & {
+  endpoint: string;
+  args: Record<string, unknown>;
+};
+type Stored = StoredEmail | StoredEvent | StoredApp;
 
 type MessageRow = typeof agentMessagesTable.$inferSelect;
 
@@ -105,6 +120,8 @@ export default class AgentService {
       corsair?: () => CorsairGateway | null;
       approvals?: () => ApprovalGateway | null;
       maxFollowups?: number;
+      /** The Phase 6 apps (Drive, Sheets, Docs, Meet, Slack, GitHub, Jira). */
+      apps?: AppToolset;
     } = {},
   ) { }
 
@@ -290,14 +307,14 @@ export default class AgentService {
         today: context.today(now),
         timeZone: context.timeZone,
         myEmail: context.myEmail,
-        tools: TOOL_SPECS,
+        tools: [...TOOL_SPECS, ...context.appTools.map((n) => APP_TOOLS[n].spec)],
         mayAsk: !stopAsking,
       });
       const out = await client.complete({
         model,
         system,
         maxTokens: 1_200,
-        json: { name: "assistant_step", schema: stepSchema(TOOL_NAMES) },
+        json: { name: "assistant_step", schema: stepSchema([...TOOL_NAMES, ...context.appTools]) },
         messages: [...context.messages, ...scratch],
       });
       const parsed = readStep(out.text);
@@ -336,12 +353,73 @@ export default class AgentService {
         return;
       }
 
+      // A tool of a connected app (Phase 6)?
+      if (parsed.tool && isAppTool(parsed.tool) && context.appTools.includes(parsed.tool)) {
+        const appTool = parsed.tool;
+        const appArgs = APP_TOOLS[appTool].args.safeParse(
+          parseJson(parsed.args_json ?? "{}") ?? {},
+        );
+        if (!appArgs.success) {
+          scratch.push({
+            role: "user",
+            content: `The arguments for ${appTool} were wrong: ${appArgs.error.issues[0]?.message ?? "check them"}. Try again.`,
+          });
+          continue;
+        }
+        if ("proposes" in APP_TOOLS[appTool]) {
+          if (proposals >= MAX_PROPOSALS) {
+            scratch.push({
+              role: "user",
+              content: "No more previews in this message. Answer now.",
+            });
+            continue;
+          }
+          if (parsed.reply.trim()) created.push(await this.say(userId, sessionId, parsed.reply));
+          try {
+            created.push(await this.proposeApp(userId, sessionId, appTool, appArgs.data));
+            proposals += 1;
+            stopAsking = false;
+            await withUserTx(userId, (tx) =>
+              tx
+                .update(agentSessionsTable)
+                .set({ followupCount: 0 })
+                .where(eq(agentSessionsTable.id, sessionId)),
+            );
+            scratch.push({
+              role: "user",
+              content:
+                "A preview was created; the person will approve or cancel it. Do anything " +
+                "else they asked for, then answer briefly (don't say it was done).",
+            });
+          } catch (error) {
+            const why = error instanceof AppError ? error.userMessage : "it couldn't be prepared";
+            if (!(error instanceof AppError))
+              logger.warn("Proposal failed", { error: name(error) });
+            scratch.push({ role: "user", content: `That couldn't be prepared: ${why}` });
+          }
+          continue;
+        }
+        let appResult: unknown;
+        try {
+          appResult = await runAppRead(this.requireApps(), userId, appTool, appArgs.data);
+        } catch (error) {
+          appResult = {
+            error: error instanceof AppError ? error.userMessage : "That lookup failed.",
+          };
+        }
+        scratch.push({
+          role: "user",
+          content: `Result of ${appTool}:\n${untrusted(appTool, JSON.stringify(appResult), TOOL_RESULT_CHARS)}`,
+        });
+        continue;
+      }
+
       // A tool.
       const tool = parsed.tool as ToolName | null;
       if (!tool || !TOOL_NAMES.includes(tool)) {
         scratch.push({
           role: "user",
-          content: `Unknown tool. Use one of: ${TOOL_NAMES.join(", ")}.`,
+          content: `Unknown tool. Use one of: ${[...TOOL_NAMES, ...context.appTools].join(", ")}.`,
         });
         continue;
       }
@@ -476,6 +554,37 @@ export default class AgentService {
     return this.saveAction(userId, sessionId, stored, token);
   }
 
+  /** A Phase 6 app write: planned (and checked), then held by Corsair (D94). */
+  private async proposeApp(
+    userId: string,
+    sessionId: string,
+    tool: AppToolName,
+    args: unknown,
+  ): Promise<MessageRow> {
+    const apps = this.requireApps();
+    const plan = await planAppProposal(apps, userId, tool, args);
+    const token = await apps.client.hold(userId, plan.provider, plan.endpoint, plan.args);
+    const stored: StoredApp = {
+      kind: "app",
+      app: plan.provider,
+      operation: plan.operation,
+      title: plan.title,
+      lines: plan.lines,
+      body: plan.body,
+      unfamiliar: [],
+      endpoint: plan.endpoint,
+      args: plan.args,
+    };
+    return this.saveAction(userId, sessionId, stored, token);
+  }
+
+  private requireApps(): AppToolset {
+    if (!this.deps.apps) {
+      throw new NotConfiguredError("Apps", "Connecting apps isn't set up on this server yet.");
+    }
+    return this.deps.apps;
+  }
+
   private async proposeEvent(
     userId: string,
     sessionId: string,
@@ -543,7 +652,14 @@ export default class AgentService {
         token =
           stored.kind === "email"
             ? await this.hold(() => this.requireGateway().gmail.sendDraft(userId, stored.draftId))
-            : await this.holdEvent(userId, stored);
+            : stored.kind === "app"
+              ? await this.requireApps().client.hold(
+                userId,
+                stored.app,
+                stored.endpoint,
+                stored.args,
+              )
+              : await this.holdEvent(userId, stored);
         await this.setToken(userId, messageId, token);
         if (!(await approvals.decide(userId, token, "approved"))) {
           throw new ConflictError("held action not pending", "This was already handled.");
@@ -566,6 +682,19 @@ export default class AgentService {
           },
         );
         summary = `Sent to ${people([...stored.to, ...stored.cc])}.`;
+      } else if (stored.kind === "app") {
+        const outcome = appOutcome(
+          { operation: stored.operation as AppToolName, lines: stored.lines },
+          result,
+        );
+        await this.requireApps().client.record(userId, {
+          provider: stored.app,
+          operation: stored.operation,
+          source: "ai",
+          summary: outcome.history,
+          agentSessionId: row.sessionId,
+        });
+        summary = outcome.message;
       } else {
         const created = result as CalendarApiEvent | null;
         if (!created?.id)
@@ -610,6 +739,12 @@ export default class AgentService {
     const stored = row.action as Stored;
     let next: Stored;
     let token = row.permissionToken!;
+    if (stored.kind === "app") {
+      throw new ValidationError(
+        "app edit",
+        "This one can't be edited here. Cancel it and ask the assistant again.",
+      );
+    }
     if (stored.kind === "email") {
       if (!input.email) throw new ValidationError("edit kind", "Edit the email's fields.");
       const e = input.email;
@@ -716,6 +851,16 @@ export default class AgentService {
           ),
         );
       const timeZone = settings?.timezone ?? "UTC";
+      const connected = await tx
+        .select({ provider: connectedAccountsTable.provider })
+        .from(connectedAccountsTable)
+        .where(
+          and(
+            eq(connectedAccountsTable.userId, userId),
+            eq(connectedAccountsTable.status, "connected"),
+          ),
+        );
+      const appTools = this.deps.apps ? appToolsFor(new Set(connected.map((c) => c.provider))) : [];
       const messages: LlmMessage[] = rows.reverse().map((r) => {
         if (r.role === "user") return { role: "user", content: r.content };
         if (r.role === "assistant") return { role: "assistant", content: r.content };
@@ -724,6 +869,7 @@ export default class AgentService {
       return {
         messages,
         followups: session.followupCount,
+        appTools,
         timeZone,
         myEmail: gmail?.email ?? null,
         today: (now: Date) =>
@@ -951,6 +1097,9 @@ function toMessage(row: MessageRow): AgentMessage {
 }
 
 function describeStored(s: Stored): string {
+  if (s.kind === "app") {
+    return `${s.title}: ${s.lines.map((l) => `${l.label} ${l.value}`).join(", ")}`.slice(0, 500);
+  }
   return s.kind === "email"
     ? `Email to ${people([...s.to, ...s.cc])}: “${s.subject || "(no subject)"}”`
     : `Event “${s.title}” (${s.start} – ${s.end})${s.guests.length ? ` with ${people(s.guests)}` : ""}`;
