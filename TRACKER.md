@@ -173,14 +173,14 @@ None. Q18–Q22 were decided on 2026-12-07 ("use the defaults"); see the Resolve
 
 | ID | Task | Status | AC | Notes |
 |---|---|---|---|---|
-| T7.1 | `history` module: list (filters type/date, cursor), detail, stats, undo | Todo | Undo works for supported actions | |
-| T7.2 | `/app/history` UI + EvilCharts activity graph (per day/type, palette chart tokens + patterns) | Todo | Chart accessible (text alt) | |
-| T7.3 | `feature-requests`: create (optimistic + toast), list by votes, upvote/unvote (tx with count), status chips; admin status change | Todo | Double-vote impossible (unique) | |
-| T7.4 | Feature requests survive account deletion anonymised (`user_id` SET NULL, shown as "Former user"); votes cascade + count recomputed | Todo | Test passes | D19 |
-| T7.5 | `settings` module + page (appearance, calendar, email undo-send, assistant & keys, shortcuts, account) | Todo | | Time zone: a manual choice must stop the browser auto-sync (D64). |
-| T7.5b | Billing module: `plan_limits`, `ai_usage` (both created in Phase 5A, migrations 0013–0014), `subscriptions`, `payments`; Razorpay Subscriptions create/cancel; Checkout UI; `/webhooks/razorpay` with HMAC + idempotency; billing page | Todo | Test-mode purchase flips plan only via webhook; signature tests pass | D22, Q14 |
-| T7.5c | Dashboard widgets live: Missed / Incoming mail / Upcoming meetings + stats; `⌘J` Overview palette with server-side search | Todo | All widgets from API; palette opens anywhere | D26 |
-| T7.6 | Shortcut registry, `?` overlay (kbd), command palette (command), per DESIGN §9 | Todo | All listed shortcuts work; disabled in inputs | |
+| T7.1 | `history` module: list (filters type/date, cursor), detail, stats, undo | **Done** | Undo works for supported actions | Filters: kind, who, local dates; Undo runs the recorded inverse (D100) once (claimed first), within 30 days; mail actions, created events, settings |
+| T7.2 | `/app/history` UI + EvilCharts activity graph (per day/type, palette chart tokens + patterns) | **Done** | Chart accessible (text alt) | Stacked bars per kind (chart tokens), 7 / 30 / 90 days, legend, hidden table of the same numbers; patterns left out (legend + table instead) |
+| T7.3 | `feature-requests`: create (optimistic + toast), list by votes, upvote/unvote (tx with count), status chips; admin status change | **Done** | Double-vote impossible (unique) | Primary key (request, person); count kept by a trigger (D101); votes private |
+| T7.4 | Feature requests survive account deletion anonymised (`user_id` SET NULL, shown as "Former user"); votes cascade + count recomputed | **Done** | Test passes | D19; author label cleared by trigger |
+| T7.5 | `settings` module + page (appearance, calendar, email undo-send, assistant & keys, shortcuts, account) | **Done** | | Every change in History and undoable; manual time zone stops the browser sync (`timezone_auto`, D64); delete account with typed phrase |
+| T7.5b | Billing module: `plan_limits`, `ai_usage` (both created in Phase 5A, migrations 0013–0014), `subscriptions`, `payments`; Razorpay Subscriptions create/cancel; Checkout UI; `/webhooks/razorpay` with HMAC + idempotency; billing page | **Done** | Test-mode purchase flips plan only via webhook; signature tests pass | D22, D102; live test-mode check waits for your Razorpay keys (SETUP §7e) |
+| T7.5c | Dashboard widgets live: Missed / Incoming mail / Upcoming meetings + stats; `⌘J` Overview palette with server-side search | **Done** | All widgets from API; palette opens anywhere | Widgets were live since Phases 3–4; `dashboard.overview` + ⌘J palette and an Overview button in the top bar |
+| T7.6 | Shortcut registry, `?` overlay (kbd), command palette (command), per DESIGN §9 | **Done** | All listed shortcuts work; disabled in inputs | `z` runs the newest Undo toast; single keys off in Settings, ⌘K / ⌘J always on (D103) |
 
 ## Phase 8 — Realtime, advanced search, vector search
 

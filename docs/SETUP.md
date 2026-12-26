@@ -173,6 +173,18 @@ Production: use a `ck_prod_…` key, leave `CORSAIR_DELIVERY_URL` empty and regi
 5. With Gmail connected and the API's job runner on (`JOBS_ENABLED=true`), new mail gets a priority within seconds of the next sync; open a conversation and use the Priority menu to change it.
 6. Open **Assistant** and try "Invite <another address of yours> to a 30-minute call tomorrow at 10 and email them the agenda". Two previews appear and nothing is sent yet. Approve each (a confirmation asks first): the invitation (with a Meet link) and the email arrive. The assistant asks at most 2 questions in a row (`AI_MAX_FOLLOWUPS`, at most 3).
 
+### 7e. Razorpay (Plan and billing, Phase 7)
+
+Without these settings OneDesk runs on Free and the billing page says upgrading isn't set up.
+
+1. Create a Razorpay account and switch the Dashboard to **Test mode**. Under **Account & Settings → API keys** generate a key: put the Key Id (`rzp_test_…`) in `RAZORPAY_KEY_ID` and the secret in `RAZORPAY_KEY_SECRET`.
+2. **Subscriptions → Plans → Create plan**: monthly, ₹499 (the Pro price in `plan_limits`). Copy its id (`plan_…`) into `RAZORPAY_PRO_PLAN_ID`.
+3. **Account & Settings → Webhooks → Add**: URL `https://<your ngrok address>/webhooks/razorpay` (the same tunnel as §7b, but without `/api/corsair`), a secret you choose (put it in `RAZORPAY_WEBHOOK_SECRET`), and the events `subscription.activated`, `subscription.charged`, `subscription.pending`, `subscription.halted`, `subscription.cancelled`, `subscription.completed`. Test mode asks for the OTP `754081` when saving.
+4. Restart `pnpm dev`, open **Settings → Plan and billing**, press **Upgrade to Pro** and pay with a Razorpay test card or UPI id. The page says "Activating Pro…" and switches to Pro within a minute, when the webhook arrives. **Cancel Pro…** keeps Pro until the paid month ends.
+5. Production: live keys (`rzp_live_…`, the app refuses test keys in production), a live plan, and the webhook at `https://<your API domain>/webhooks/razorpay`.
+
+To try admin features (changing a feature request's status), make yourself an admin: `UPDATE users SET role = 'admin' WHERE email = 'you@example.com';`.
+
 ## 7d. Signed in, but sent back to the sign-in page
 
 **First run `pnpm auth:check`.** It checks the root `.env` against your Clerk app (issuer, signing key, secret key, audience, your clock, WEB_URL), prints ✓ or ✗ for each, and says what to change. It never prints a key.

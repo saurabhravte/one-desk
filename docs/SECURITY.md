@@ -100,10 +100,12 @@ Sign-in/sign-up brute force is handled by Clerk (lockout); our forms surface Cle
 
 - Webhook `POST /webhooks/razorpay`: `express.raw()` body; verify `X-Razorpay-Signature` = HMAC-SHA256(rawBody, `RAZORPAY_WEBHOOK_SECRET`) with `crypto.timingSafeEqual`; reject otherwise. Idempotent on the event id (`x-razorpay-event-id`) in `webhook_events`.
 - Checkout handler verification: HMAC-SHA256(`payment_id|subscription_id`, `RAZORPAY_KEY_SECRET`) — used only for UI feedback; **plan changes come only from verified webhooks**.
-- Subscription ↔ user mapping via `notes.userId` set server-side at creation **and** cross-checked against our `subscriptions` row; a webhook whose subscription isn't ours is ignored and logged.
+- Subscription ↔ user mapping only through our `subscriptions` row (the Razorpay id we stored at creation); notes carry no user id. A webhook whose subscription isn't ours is acknowledged and skipped (D102).
 - Amounts/plan ids come from `plan_limits` server-side; the client never sends a price.
 - Card/UPI data never touches our servers (Razorpay Checkout). We store payment ids, amount, method, status only.
 - Tests: valid signature accepted; tampered body, wrong secret, replayed event rejected/skipped; client cannot set `plan`.
+- **As built (Phase 7):** signatures compared in constant time on hex bytes; Checkout's signature is checked against the subscription id we stored, never the one Checkout returns; people can only insert a subscription in state `created` and update only `cancel_at_period_end` (column grant); payments are read-only to them (RLS tests). Without the four Razorpay settings the webhook answers 503 and nothing changes. Deleting an account cancels live subscriptions first and stops if that fails (D104). The key secret and webhook secret never leave the API.
+- **Feature requests (D101):** shared for reading; each person inserts only their own (with no votes, status open); only admins change status (router `adminProcedure`, then the system role); votes are visible only to their owner and counted by a definer trigger. **History Undo (D100):** only the owner's entries, only listed inverses, once.
 
 ## 8b. Realtime (SSE) authentication
 
