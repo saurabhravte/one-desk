@@ -1,5 +1,10 @@
-import { cleanup } from "@testing-library/react";
+import { cleanup, configure } from "@testing-library/react";
 import { afterEach } from "vitest";
+
+// findBy… / waitFor give a page 1 s to appear by default. Slower machines (a Windows
+// laptop running every package at once) need longer for heavy pages such as History's
+// chart, so wait up to 5 s. Passing tests are no slower; only failures take longer.
+configure({ asyncUtilTimeout: 5_000 });
 
 // jsdom has no matchMedia; react-hot-toast and next-themes read it.
 if (!window.matchMedia) {
