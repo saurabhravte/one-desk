@@ -77,7 +77,7 @@
 ## 7. UI rules
 - Iconoir only (`iconoir-react`); no `lucide-react`. Stroke 1.6, sizes 16/20/24/32.
 - Manrope weights per DESIGN §3. Palette tokens only (DESIGN §2); no hard-coded colours (lint: no hex/rgb in TSX except `globals.css`).
-- shadcn components first (`sidebar`, `sheet`, `drawer`, `empty`, `skeleton`, `command`, `kbd`, `form`, `field`, `input-otp`, `alert-dialog`).
+- shadcn components first (`sidebar`, `sheet`, `empty`, `skeleton`, `command`, `kbd`, `input-otp`, `alert-dialog`, …). Only components in use are kept in `components/ui`; add another with `pnpm --filter web dlx shadcn@latest add <name>` when a screen needs it (`drawer`, `field` and other unused ones were removed 2026-12-27).
 - Notifications use `react-hot-toast` only, through `lib/notify.ts`. Do not import `sonner`.
 - **No hard-coded data in UI.** Every number, list, name, quote, plan price, limit and provider detail comes from the API. UI copy (labels, greetings, help text) lives in components or a copy file, never mock data.
 - Forms: react-hook-form + zod resolver, shadcn `form`/`field`.
