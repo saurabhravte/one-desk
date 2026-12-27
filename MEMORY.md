@@ -134,6 +134,7 @@
 - shadcn `components/ui/*` files have no semicolons; keep their style when editing, and don't run Prettier over untouched files.
 
 ## Gotchas and API quirks
+- Slow machines (Windows, all packages at once): every Vitest config allows 20 s per test (30 s for hooks), and web `findBy…` waits up to 10 s. Vitest's 5 s default made heavy DB tests fail on the first Windows run of Phase 9.
 - A `<table class="sr-only">` still widens the page: tables ignore `width: 1px`. Put the class on a wrapping `<div>`.
 - Recharts 3 charts are focusable by default (`accessibilityLayer`); inside `aria-hidden` that's an axe failure. Pass `accessibilityLayer={false}` when a hidden table carries the data.
 - Testing a production build locally with a `pk_test_` key: Clerk's middleware sends browsers to Clerk for a "dev browser" handshake. Use a `pk_live_` placeholder (base64 of `clerk.example.com$`) for offline checks.
