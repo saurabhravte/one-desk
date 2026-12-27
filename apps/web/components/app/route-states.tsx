@@ -39,8 +39,7 @@ export function RouteNotFound() {
 export function RouteError({ error, reset }: ErrorComponentProps) {
   const router = useRouter();
   const offline = isNetworkError(error);
-  // Inlined by Next at build time; not a runtime env var, so not in turbo.json.
-  // eslint-disable-next-line turbo/no-undeclared-env-vars
+  // Inlined by Next at build time (NODE_ENV is declared for the build in turbo.json).
   const dev = process.env.NODE_ENV === "development";
   const { api, health } = apiAddresses();
   return (

@@ -13,6 +13,9 @@
         "$TURBO_DEFAULT$",
         ".env*"
       ],
+      "env": [
+        "NODE_ENV"
+      ],
       "passThroughEnv": [
         "CLERK_SECRET_KEY"
       ],
