@@ -34,7 +34,12 @@ describe("History", () => {
     ];
     const user = userEvent.setup();
     await renderApp("/app/history");
-    expect(await screen.findByText("You did 4 · the assistant did 2")).toBeTruthy();
+    // Look inside the Activity card only, so a failure prints just that card. The
+    // separator is matched loosely: Windows editors sometimes re-encode "·".
+    const activity = await screen.findByRole("region", { name: "Activity" });
+    expect(
+      await within(activity).findByText(/You did 4\b.{1,4}the assistant did 2\b/),
+    ).toBeTruthy();
     const table = screen.getByRole("table", { name: "Actions per day" });
     expect(within(table).getByRole("rowheader", { name: "2026-12-25" })).toBeTruthy();
 
