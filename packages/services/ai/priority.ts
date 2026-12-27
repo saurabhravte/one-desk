@@ -37,7 +37,7 @@ export default class PriorityService {
   constructor(
     private readonly ai: AiService,
     private readonly history: HistoryService,
-  ) { }
+  ) {}
 
   /**
    * Sorts the person's newest unlabelled inbox mail (job `classify-mail`). Without

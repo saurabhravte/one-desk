@@ -27,7 +27,7 @@ import MeetService from "../meet";
 import SheetsService from "../sheets";
 import SlackService from "../slack";
 import UserService from "../user";
-import { AppClient, type AppProvider } from "../apps/shared";
+import { AppClient, type AppProvider } from "./shared";
 
 const adminUrl = testDatabaseUrls(process.env.TEST_DB ?? "onedesk_test_services").admin;
 const users = new UserService();

@@ -52,7 +52,7 @@ export function a1(sheet: string, range: string): string {
 export const spreadsheetUrl = (id: string) => `https://docs.google.com/spreadsheets/d/${id}/edit`;
 
 export default class SheetsService {
-  constructor(private readonly app: AppClient) { }
+  constructor(private readonly app: AppClient) {}
 
   async list(userId: string, input: { query?: string | undefined } = {}) {
     const out = await this.app.call(userId, "google_sheets", "spreadsheets.list", {
@@ -64,11 +64,11 @@ export default class SheetsService {
         const id = str(f, "id");
         return id
           ? {
-            id,
-            name: str(f, "name") ?? "(untitled)",
-            modifiedAt: str(f, "modifiedTime"),
-            url: spreadsheetUrl(id),
-          }
+              id,
+              name: str(f, "name") ?? "(untitled)",
+              modifiedAt: str(f, "modifiedTime"),
+              url: spreadsheetUrl(id),
+            }
           : null;
       })
       .filter((f) => f !== null);

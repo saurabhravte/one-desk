@@ -12,7 +12,7 @@ export const meetRecentOutputSchema = z.object({
 });
 
 export default class MeetService {
-  constructor(private readonly app: AppClient) { }
+  constructor(private readonly app: AppClient) {}
 
   createCall() {
     return { endpoint: "spaces.create", args: {} };

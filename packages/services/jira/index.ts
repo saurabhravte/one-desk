@@ -62,7 +62,7 @@ export function browseUrl(self: string | null, key: string): string | null {
 }
 
 export default class JiraService {
-  constructor(private readonly app: AppClient) { }
+  constructor(private readonly app: AppClient) {}
 
   async mine(userId: string) {
     const out = await this.app.call(userId, "jira", "issues.search", {

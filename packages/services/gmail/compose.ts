@@ -106,7 +106,7 @@ export default class ComposeService {
     private readonly history: HistoryService,
     private readonly gmail: GmailService,
     private readonly corsair: () => CorsairGateway | null = getCorsair,
-  ) { }
+  ) {}
 
   // ── starting a message ──────────────────────────────────────────────────────
 
@@ -161,17 +161,17 @@ export default class ComposeService {
     const body =
       mode === "forward"
         ? [
-          "",
-          "",
-          "---------- Forwarded message ---------",
-          `From: ${display(from)}`,
-          `Date: ${date}`,
-          `Subject: ${subject}`,
-          ...(toList.length ? [`To: ${toList.map(display).join(", ")}`] : []),
-          ...(ccList.length ? [`Cc: ${ccList.map(display).join(", ")}`] : []),
-          "",
-          text,
-        ].join("\n")
+            "",
+            "",
+            "---------- Forwarded message ---------",
+            `From: ${display(from)}`,
+            `Date: ${date}`,
+            `Subject: ${subject}`,
+            ...(toList.length ? [`To: ${toList.map(display).join(", ")}`] : []),
+            ...(ccList.length ? [`Cc: ${ccList.map(display).join(", ")}`] : []),
+            "",
+            text,
+          ].join("\n")
         : `\n\nOn ${date}, ${display(from)} wrote:\n${quote(text)}`;
 
     let attachments: Upload[] = [];
@@ -616,9 +616,9 @@ export default class ComposeService {
         .where(eq(usersTable.id, userId));
       const uploads = ids.length
         ? await tx
-          .select()
-          .from(mailUploadsTable)
-          .where(and(eq(mailUploadsTable.userId, userId), inArray(mailUploadsTable.id, ids)))
+            .select()
+            .from(mailUploadsTable)
+            .where(and(eq(mailUploadsTable.userId, userId), inArray(mailUploadsTable.id, ids)))
         : [];
       return { user, uploads };
     });

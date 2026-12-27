@@ -390,13 +390,13 @@ export function fakeComposeState(overrides: Partial<ComposeState> = {}): Compose
     attachments:
       mode === "forward"
         ? [
-          {
-            id: "0b3f8a5e-0000-4000-8000-000000000001",
-            filename: "budget.pdf",
-            mimeType: "application/pdf",
-            size: 48_213,
-          },
-        ]
+            {
+              id: "0b3f8a5e-0000-4000-8000-000000000001",
+              filename: "budget.pdf",
+              mimeType: "application/pdf",
+              size: 48_213,
+            },
+          ]
         : [],
     leftOut: mode === "forward" ? ["video.mov"] : [],
     ...overrides,
@@ -485,23 +485,23 @@ export function fakeAiProviders(
     providers,
     status: own
       ? {
-        plan,
-        available: true,
-        source: "own",
-        provider: own.id,
-        model: own.key!.model,
-        reason: null,
-        chat: null,
-      }
+          plan,
+          available: true,
+          source: "own",
+          provider: own.id,
+          model: own.key!.model,
+          reason: null,
+          chat: null,
+        }
       : {
-        plan,
-        available: false,
-        source: null,
-        provider: null,
-        model: null,
-        reason: "add_key",
-        chat: null,
-      },
+          plan,
+          available: false,
+          source: null,
+          provider: null,
+          model: null,
+          reason: "add_key",
+          chat: null,
+        },
   };
 }
 
@@ -959,10 +959,10 @@ export function setConversation(
 type SearchOut = RouterOutputs["search"]["query"];
 type RealtimeTopic =
   RouterOutputs["realtime"]["events"] extends AsyncIterable<infer T>
-  ? T extends { topic: infer Topic }
-  ? Topic
-  : never
-  : never;
+    ? T extends { topic: infer Topic }
+      ? Topic
+      : never
+    : never;
 type SubscriptionCallbacks = {
   onStarted?: () => void;
   onData?: (data: { topic: RealtimeTopic }) => void;

@@ -24,9 +24,9 @@ if (!window.matchMedia) {
 // badges with these. Inert stand-ins are enough for behaviour tests.
 if (!("ResizeObserver" in globalThis)) {
   globalThis.ResizeObserver = class {
-    observe() { }
-    unobserve() { }
-    disconnect() { }
+    observe() {}
+    unobserve() {}
+    disconnect() {}
   };
 }
 // cmdk (command palette) scrolls the selected item into view.

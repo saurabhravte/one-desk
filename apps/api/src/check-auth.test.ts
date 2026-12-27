@@ -63,9 +63,9 @@ describe("auth:check", () => {
       String(url).startsWith("https://api.clerk.com")
         ? Response.json({ keys: [{ n }] })
         : Response.json(
-          { keys: [{ n }] },
-          { headers: { date: new Date(Date.now() - 60_000).toUTCString() } },
-        ),
+            { keys: [{ n }] },
+            { headers: { date: new Date(Date.now() - 60_000).toUTCString() } },
+          ),
     );
     const checks = await remoteChecks(
       env(),
@@ -88,9 +88,9 @@ describe("auth:check", () => {
       String(url).startsWith("https://api.clerk.com")
         ? new Response("{}", { status: 401 })
         : Response.json(
-          { keys: [{ n: pemModulus(pem()) }] },
-          { headers: { date: new Date().toUTCString() } },
-        ),
+            { keys: [{ n: pemModulus(pem()) }] },
+            { headers: { date: new Date().toUTCString() } },
+          ),
     );
     const failed = (
       await remoteChecks(env(), `https://${HOST}`, fetchImpl as unknown as typeof fetch)

@@ -112,10 +112,10 @@ export function localChecks(env: Env): { checks: Check[]; issuer: string | null 
       ...(ok
         ? {}
         : {
-          fix:
-            'Copy the "PEM public key" from Clerk → API keys → Show JWT public key, as one line ' +
-            'in double quotes with \\n for the line breaks: CLERK_JWT_KEY="-----BEGIN PUBLIC KEY-----\\nMIIB...\\n-----END PUBLIC KEY-----"',
-        }),
+            fix:
+              'Copy the "PEM public key" from Clerk → API keys → Show JWT public key, as one line ' +
+              'in double quotes with \\n for the line breaks: CLERK_JWT_KEY="-----BEGIN PUBLIC KEY-----\\nMIIB...\\n-----END PUBLIC KEY-----"',
+          }),
     });
   }
   if (env.CLERK_JWT_AUDIENCE) {
@@ -168,8 +168,8 @@ export async function remoteChecks(
         ...(ok
           ? {}
           : {
-            fix: 'Windows: Settings → Time & language → Date & time → "Set time automatically" on, then "Sync now".',
-          }),
+              fix: 'Windows: Settings → Time & language → Date & time → "Set time automatically" on, then "Sync now".',
+            }),
       });
     }
     const jwks = (await res.json()) as { keys?: JwkKey[] };
@@ -191,8 +191,8 @@ export async function remoteChecks(
         ...(ok
           ? {}
           : {
-            fix: "CLERK_JWT_KEY is from another Clerk app. Copy the PEM public key from the same app as the publishable key (Clerk → API keys).",
-          }),
+              fix: "CLERK_JWT_KEY is from another Clerk app. Copy the PEM public key from the same app as the publishable key (Clerk → API keys).",
+            }),
       });
     }
   } catch {

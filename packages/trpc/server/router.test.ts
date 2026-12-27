@@ -103,12 +103,12 @@ describe("router security guards", () => {
       kind === null
         ? null
         : signTestSessionToken(
-          kind === "forged"
-            ? { forged: true }
-            : kind === "expired"
-              ? { expiresIn: -60 }
-              : { algNone: true },
-        );
+            kind === "forged"
+              ? { forged: true }
+              : kind === "expired"
+                ? { expiresIn: -60 }
+                : { algNone: true },
+          );
 
     it.each(procedures.filter(([path]) => !PUBLIC_PREFIXES.some((p) => path.startsWith(p))))(
       "%s → UNAUTHORIZED",
@@ -722,13 +722,13 @@ describe("signed-in procedures", () => {
       vi.fn(async (input: RequestInfo | URL) =>
         String(input).endsWith("/responses")
           ? Response.json({
-            output: [
-              {
-                type: "message",
-                content: [{ type: "output_text", text: JSON.stringify(steps.shift()) }],
-              },
-            ],
-          })
+              output: [
+                {
+                  type: "message",
+                  content: [{ type: "output_text", text: JSON.stringify(steps.shift()) }],
+                },
+              ],
+            })
           : Response.json({ data: [] }),
       ),
     );

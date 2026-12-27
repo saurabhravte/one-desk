@@ -90,9 +90,9 @@ export function useDiscardDraft() {
     mutationFn: (input: { draftId: string | null; attachmentIds: string[] }) =>
       input.draftId
         ? client.gmail.discardDraft.mutate({
-          draftId: input.draftId,
-          attachmentIds: input.attachmentIds,
-        })
+            draftId: input.draftId,
+            attachmentIds: input.attachmentIds,
+          })
         : input.attachmentIds.length
           ? client.gmail.removeUploads.mutate({ ids: input.attachmentIds })
           : Promise.resolve({ count: 0 }),
@@ -149,22 +149,22 @@ export function useSendMail() {
       const toastId =
         sent.undoSeconds > 0
           ? notify.undo(
-            "Sending…",
-            async () => {
-              undone = true;
-              notify.dismiss(toastId);
-              try {
-                const { draftId } = await client.gmail.cancelSend.mutate({
-                  actionId: sent.actionId,
-                });
-                notify.success("Not sent. Your message is back in the editor.");
-                void navigate({ to: "/compose", search: { draft: draftId } });
-              } catch (error) {
-                notify.error(errorMessage(error, "Too late to undo. It's already on its way."));
-              }
-            },
-            { durationMs: sent.undoSeconds * 1000 },
-          )
+              "Sending…",
+              async () => {
+                undone = true;
+                notify.dismiss(toastId);
+                try {
+                  const { draftId } = await client.gmail.cancelSend.mutate({
+                    actionId: sent.actionId,
+                  });
+                  notify.success("Not sent. Your message is back in the editor.");
+                  void navigate({ to: "/compose", search: { draft: draftId } });
+                } catch (error) {
+                  notify.error(errorMessage(error, "Too late to undo. It's already on its way."));
+                }
+              },
+              { durationMs: sent.undoSeconds * 1000 },
+            )
           : undefined;
 
       window.setTimeout(

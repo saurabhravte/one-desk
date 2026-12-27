@@ -103,7 +103,7 @@ export default class AiService {
       appAi?: () => AppAi;
       keyring?: Keyring;
     } = {},
-  ) { }
+  ) {}
 
   private get fetch(): Fetch {
     return this.options.fetch ?? fetch;

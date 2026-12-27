@@ -49,12 +49,12 @@ const CATEGORIES: {
   Icon: ComponentType<SVGProps<SVGSVGElement>>;
   color: string;
 }[] = [
-    { id: "mail", label: "Mail", Icon: Mail, color: "var(--chart-1)" },
-    { id: "calendar", label: "Calendar", Icon: Calendar, color: "var(--chart-2)" },
-    { id: "assistant", label: "Assistant", Icon: Sparks, color: "var(--chart-3)" },
-    { id: "apps", label: "Apps", Icon: ViewGrid, color: "var(--chart-4)" },
-    { id: "account", label: "Account", Icon: User, color: "var(--chart-5)" },
-  ];
+  { id: "mail", label: "Mail", Icon: Mail, color: "var(--chart-1)" },
+  { id: "calendar", label: "Calendar", Icon: Calendar, color: "var(--chart-2)" },
+  { id: "assistant", label: "Assistant", Icon: Sparks, color: "var(--chart-3)" },
+  { id: "apps", label: "Apps", Icon: ViewGrid, color: "var(--chart-4)" },
+  { id: "account", label: "Account", Icon: User, color: "var(--chart-5)" },
+];
 const CATEGORY = Object.fromEntries(CATEGORIES.map((c) => [c.id, c])) as Record<
   HistoryCategory,
   (typeof CATEGORIES)[number]

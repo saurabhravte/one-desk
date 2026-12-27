@@ -118,7 +118,7 @@ class SearchService {
   constructor(
     private readonly embeddings: Pick<EmbeddingsService, "embedQuery">,
     private readonly corsair: () => CorsairGateway | null = getCorsair,
-  ) { }
+  ) {}
 
   async search(userId: string, input: SearchInput): Promise<SearchOutput> {
     const started = performance.now();

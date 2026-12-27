@@ -45,7 +45,7 @@ function repoOf(item: unknown): string {
 }
 
 export default class GithubService {
-  constructor(private readonly app: AppClient) { }
+  constructor(private readonly app: AppClient) {}
 
   /** Open issues or PRs you're involved in, most recently updated first. */
   async mine(userId: string, kind: "issues" | "prs" = "issues") {

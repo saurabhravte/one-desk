@@ -21,7 +21,7 @@ export class ReplyExtractor {
   /** Decoded text held back until we know the step is an answer or a question. */
   private held = "";
 
-  constructor(private readonly emit: (text: string) => void) { }
+  constructor(private readonly emit: (text: string) => void) {}
 
   push(chunk: string): void {
     if (this.done) return;

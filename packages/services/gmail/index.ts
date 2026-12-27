@@ -57,7 +57,7 @@ export default class GmailService {
     private readonly history: HistoryService,
     private readonly integrations: IntegrationsService,
     private readonly corsair: () => CorsairGateway | null = getCorsair,
-  ) { }
+  ) {}
 
   // ── reading ───────────────────────────────────────────────────────────────
 
@@ -128,9 +128,9 @@ export default class GmailService {
         .where(
           cursor
             ? or(
-              lt(latest.receivedAt, cursor.receivedAt),
-              and(eq(latest.receivedAt, cursor.receivedAt), lt(latest.id, cursor.id)),
-            )
+                lt(latest.receivedAt, cursor.receivedAt),
+                and(eq(latest.receivedAt, cursor.receivedAt), lt(latest.id, cursor.id)),
+              )
             : undefined,
         )
         .orderBy(desc(latest.receivedAt), desc(latest.id))
@@ -353,10 +353,10 @@ export default class GmailService {
       history: auto
         ? null
         : {
-          action: "email_read_changed",
-          verb: read ? "Marked as read" : "Marked as unread",
-          inverse: read ? "markUnread" : "markRead",
-        },
+            action: "email_read_changed",
+            verb: read ? "Marked as read" : "Marked as unread",
+            inverse: read ? "markUnread" : "markRead",
+          },
     });
   }
 
@@ -728,15 +728,15 @@ export default class GmailService {
         .set(
           toTrash
             ? {
-              isTrashed: true,
-              isArchived: true,
-              labelIds: sql`array(select distinct unnest(array_remove(${emailsTable.labelIds}, 'INBOX') || array['TRASH']))`,
-            }
+                isTrashed: true,
+                isArchived: true,
+                labelIds: sql`array(select distinct unnest(array_remove(${emailsTable.labelIds}, 'INBOX') || array['TRASH']))`,
+              }
             : {
-              isTrashed: false,
-              isArchived: false,
-              labelIds: sql`array(select distinct unnest(array_remove(${emailsTable.labelIds}, 'TRASH') || array['INBOX']))`,
-            },
+                isTrashed: false,
+                isArchived: false,
+                labelIds: sql`array(select distinct unnest(array_remove(${emailsTable.labelIds}, 'TRASH') || array['INBOX']))`,
+              },
         )
         .where(and(eq(emailsTable.userId, userId), inArray(emailsTable.threadId, threads)));
       await this.history.log(tx, userId, {

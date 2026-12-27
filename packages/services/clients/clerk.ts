@@ -178,15 +178,15 @@ type ClerkSessionLike = {
   lastActiveAt: number;
   createdAt: number;
   latestActivity?:
-  | {
-    browserName?: string | undefined;
-    browserVersion?: string | undefined;
-    deviceType?: string | undefined;
-    isMobile: boolean;
-    city?: string | undefined;
-    country?: string | undefined;
-  }
-  | undefined;
+    | {
+        browserName?: string | undefined;
+        browserVersion?: string | undefined;
+        deviceType?: string | undefined;
+        isMobile: boolean;
+        city?: string | undefined;
+        country?: string | undefined;
+      }
+    | undefined;
 };
 
 function toSessionSummary(session: ClerkSessionLike): ClerkSessionSummary {

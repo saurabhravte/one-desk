@@ -52,7 +52,7 @@ function toAuthSession(session: ClerkSessionSummary, currentSessionId: string): 
 }
 
 class AuthService {
-  constructor(private readonly history: HistoryService) { }
+  constructor(private readonly history: HistoryService) {}
 
   /**
    * Verifies a Clerk session token: shape, RS256 only, then Clerk's verifyToken
@@ -73,9 +73,9 @@ class AuthService {
           hint: rejectionHint(reason),
           ...(reason === "token-invalid-authorized-parties" && token
             ? {
-              tokenMadeFor: unverifiedAzp(token),
-              accepted: authorizedOrigins(env.WEB_URL, env.NODE_ENV),
-            }
+                tokenMadeFor: unverifiedAzp(token),
+                accepted: authorizedOrigins(env.WEB_URL, env.NODE_ENV),
+              }
             : {}),
         });
       }

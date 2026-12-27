@@ -212,7 +212,7 @@ describe("Billing", () => {
       constructor(options: never) {
         opened.options = options;
       }
-      open() { }
+      open() {}
     };
     const user = userEvent.setup();
     await renderApp("/app/settings/billing");

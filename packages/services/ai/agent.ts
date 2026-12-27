@@ -124,7 +124,7 @@ export default class AgentService {
       /** The Phase 6 apps (Drive, Sheets, Docs, Meet, Slack, GitHub, Jira). */
       apps?: AppToolset;
     } = {},
-  ) { }
+  ) {}
 
   private get maxFollowups(): number {
     return this.deps.maxFollowups ?? env.AI_MAX_FOLLOWUPS;
@@ -454,16 +454,16 @@ export default class AgentService {
           const action =
             tool === "draft_email"
               ? await this.proposeEmail(
-                userId,
-                sessionId,
-                args.data as z.output<typeof toolArgs.draft_email>,
-              )
+                  userId,
+                  sessionId,
+                  args.data as z.output<typeof toolArgs.draft_email>,
+                )
               : await this.proposeEvent(
-                userId,
-                sessionId,
-                args.data as z.output<typeof toolArgs.create_event>,
-                context.timeZone,
-              );
+                  userId,
+                  sessionId,
+                  args.data as z.output<typeof toolArgs.create_event>,
+                  context.timeZone,
+                );
           created.push(action);
           proposals += 1;
           stopAsking = false;
@@ -666,11 +666,11 @@ export default class AgentService {
             ? await this.hold(() => this.requireGateway().gmail.sendDraft(userId, stored.draftId))
             : stored.kind === "app"
               ? await this.requireApps().client.hold(
-                userId,
-                stored.app,
-                stored.endpoint,
-                stored.args,
-              )
+                  userId,
+                  stored.app,
+                  stored.endpoint,
+                  stored.args,
+                )
               : await this.holdEvent(userId, stored);
         await this.setToken(userId, messageId, token);
         if (!(await approvals.decide(userId, token, "approved"))) {
@@ -1029,9 +1029,9 @@ export default class AgentService {
             WHERE e.user_id = ${userId}
         ) c
         WHERE lower(c.email) IN (${sql.join(
-        wanted.map((w) => sql`${w}`),
-        sql`, `,
-      )})`),
+          wanted.map((w) => sql`${w}`),
+          sql`, `,
+        )})`),
     );
     const seen = new Set(known.rows.map((r) => r.email));
     return wanted.filter((a) => !seen.has(a));
@@ -1072,27 +1072,27 @@ function readStep(text: string): Step | null {
 function eventInput(e: StoredEvent) {
   return e.allDay
     ? {
-      title: e.title,
-      allDay: true,
-      startDate: e.start,
-      endDate: e.end,
-      timeZone: e.timeZone,
-      location: e.location,
-      description: e.description,
-      guests: e.guests,
-      meet: e.meet,
-    }
+        title: e.title,
+        allDay: true,
+        startDate: e.start,
+        endDate: e.end,
+        timeZone: e.timeZone,
+        location: e.location,
+        description: e.description,
+        guests: e.guests,
+        meet: e.meet,
+      }
     : {
-      title: e.title,
-      allDay: false,
-      startAt: e.start,
-      endAt: e.end,
-      timeZone: e.timeZone,
-      location: e.location,
-      description: e.description,
-      guests: e.guests,
-      meet: e.meet,
-    };
+        title: e.title,
+        allDay: false,
+        startAt: e.start,
+        endAt: e.end,
+        timeZone: e.timeZone,
+        location: e.location,
+        description: e.description,
+        guests: e.guests,
+        meet: e.meet,
+      };
 }
 
 function toMessage(row: MessageRow): AgentMessage {

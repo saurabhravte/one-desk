@@ -114,10 +114,10 @@ function toApi(m: FakeMessage, format: "metadata" | "full", only?: string[]): Gm
   const textPart = { partId: "0.0", mimeType: "text/plain", body: { data: b64(m.text ?? "") } };
   const alternative = m.html
     ? {
-      partId: "0",
-      mimeType: "multipart/alternative",
-      parts: [textPart, { partId: "0.1", mimeType: "text/html", body: { data: b64(m.html) } }],
-    }
+        partId: "0",
+        mimeType: "multipart/alternative",
+        parts: [textPart, { partId: "0.1", mimeType: "text/html", body: { data: b64(m.html) } }],
+      }
     : textPart;
   const attachments = (m.attachments ?? []).map((a, i) => ({
     partId: String(i + 1),
@@ -134,15 +134,15 @@ function toApi(m: FakeMessage, format: "metadata" | "full", only?: string[]): Gm
     payload:
       format === "metadata"
         ? {
-          mimeType: attachments.length ? "multipart/mixed" : "text/plain",
-          headers,
-          ...(attachments.length ? { parts: attachments } : {}),
-        }
+            mimeType: attachments.length ? "multipart/mixed" : "text/plain",
+            headers,
+            ...(attachments.length ? { parts: attachments } : {}),
+          }
         : {
-          mimeType: "multipart/mixed",
-          headers,
-          parts: [alternative, ...attachments],
-        },
+            mimeType: "multipart/mixed",
+            headers,
+            parts: [alternative, ...attachments],
+          },
   };
 }
 

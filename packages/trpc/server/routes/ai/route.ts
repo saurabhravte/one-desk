@@ -135,7 +135,7 @@ export const aiRouter = router({
           finished = true;
           wake?.();
         });
-      for (; ;) {
+      for (;;) {
         while (events.length > 0) yield events.shift()!;
         if (finished) break;
         await new Promise<void>((resolve) => {

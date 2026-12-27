@@ -90,7 +90,7 @@ export default class IntegrationsService {
   constructor(
     private readonly history: HistoryService,
     private readonly corsair: () => CorsairGateway | null = getCorsair,
-  ) { }
+  ) {}
 
   /** Every app with its status, after checking Corsair (GET /integrations). */
   async overview(userId: string, now: Date = new Date()): Promise<IntegrationsOverview> {
@@ -268,9 +268,9 @@ export default class IntegrationsService {
       .where(
         only
           ? and(
-            eq(connectedAccountsTable.userId, userId),
-            inArray(connectedAccountsTable.provider, [...only]),
-          )
+              eq(connectedAccountsTable.userId, userId),
+              inArray(connectedAccountsTable.provider, [...only]),
+            )
           : eq(connectedAccountsTable.userId, userId),
       );
   }

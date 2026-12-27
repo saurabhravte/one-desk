@@ -32,7 +32,7 @@ function listWords(words: string[]): string {
 }
 
 class SettingsService {
-  constructor(private readonly history: HistoryService) { }
+  constructor(private readonly history: HistoryService) {}
 
   async get(userId: string): Promise<Settings> {
     return withUserTx(userId, async (tx) => {

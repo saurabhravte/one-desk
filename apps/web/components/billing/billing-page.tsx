@@ -202,8 +202,9 @@ function Plans({ data, onActivating }: { data: BillingOverview; onActivating: ()
         open={cancelling}
         onOpenChange={setCancelling}
         title="Cancel Pro?"
-        description={`You won't be charged again. Pro stays on until ${sub?.currentPeriodEnd ? day(sub.currentPeriodEnd) : "the end of this month"
-          }, then you move to Free.`}
+        description={`You won't be charged again. Pro stays on until ${
+          sub?.currentPeriodEnd ? day(sub.currentPeriodEnd) : "the end of this month"
+        }, then you move to Free.`}
         confirmLabel="Cancel Pro"
         onConfirm={() => {
           setCancelling(false);

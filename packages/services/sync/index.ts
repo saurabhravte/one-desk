@@ -29,7 +29,7 @@ class SyncService {
   constructor(
     private readonly gmail: Gmail,
     private readonly calendar: Calendar,
-  ) { }
+  ) {}
 
   /** Queues a quick sync for one app (push, reconcile). */
   async queue(userId: string, app: "gmail" | "calendar", delaySeconds = 0): Promise<boolean> {

@@ -27,7 +27,7 @@ class HistoryUndoService {
     private readonly gmail: Gmail,
     private readonly calendar: Calendar,
     private readonly settings: SettingsRestore,
-  ) { }
+  ) {}
 
   async undo(userId: string, id: string): Promise<{ message: string }> {
     const t = historyLogTable;

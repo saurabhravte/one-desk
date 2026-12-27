@@ -40,7 +40,7 @@ class WebhooksService {
     private readonly history: HistoryService,
     private readonly billing?: BillingService,
     private readonly sync?: SyncService,
-  ) { }
+  ) {}
 
   /**
    * Corsair push (T8.1, T8.2): Corsair already checked the notification and found the

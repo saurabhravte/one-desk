@@ -47,7 +47,7 @@ export class AppClient {
     private readonly integrations: IntegrationsService,
     private readonly history: HistoryService,
     private readonly gateway: () => AppsGateway | null = getApps,
-  ) { }
+  ) {}
 
   private apps(): AppsGateway {
     const g = this.gateway();

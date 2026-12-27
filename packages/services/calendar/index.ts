@@ -86,7 +86,7 @@ export default class CalendarService {
     private readonly history: HistoryService,
     private readonly integrations: IntegrationsService,
     private readonly corsair: () => CorsairGateway | null = getCorsair,
-  ) { }
+  ) {}
 
   // ── reading ───────────────────────────────────────────────────────────────
 
@@ -518,14 +518,14 @@ export default class CalendarService {
       const ids = [...parsed.keys()];
       const known = ids.length
         ? await tx
-          .select({ externalId: calendarEventsTable.externalId, etag: calendarEventsTable.etag })
-          .from(calendarEventsTable)
-          .where(
-            and(
-              eq(calendarEventsTable.userId, userId),
-              inArray(calendarEventsTable.externalId, ids),
-            ),
-          )
+            .select({ externalId: calendarEventsTable.externalId, etag: calendarEventsTable.etag })
+            .from(calendarEventsTable)
+            .where(
+              and(
+                eq(calendarEventsTable.userId, userId),
+                inArray(calendarEventsTable.externalId, ids),
+              ),
+            )
         : [];
       const etags = new Map(known.map((k) => [k.externalId, k.etag]));
       const changed = [...parsed.values()].filter(

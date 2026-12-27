@@ -50,7 +50,7 @@ export function slackOk<T>(out: T): T {
 }
 
 export default class SlackService {
-  constructor(private readonly app: AppClient) { }
+  constructor(private readonly app: AppClient) {}
 
   async channels(userId: string) {
     const out = slackOk(

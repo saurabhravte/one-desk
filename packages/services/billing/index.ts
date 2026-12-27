@@ -59,7 +59,7 @@ export type RazorpayEvent = {
 };
 
 class BillingService {
-  constructor(private readonly history: HistoryService) { }
+  constructor(private readonly history: HistoryService) {}
 
   async overview(userId: string, now = new Date()): Promise<BillingOverview> {
     return withUserTx(userId, async (tx) => {
@@ -103,10 +103,10 @@ class BillingService {
         subscription:
           sub && sub.status !== "created"
             ? {
-              status: sub.status,
-              currentPeriodEnd: sub.currentPeriodEnd?.toISOString() ?? null,
-              cancelAtPeriodEnd: sub.cancelAtPeriodEnd,
-            }
+                status: sub.status,
+                currentPeriodEnd: sub.currentPeriodEnd?.toISOString() ?? null,
+                cancelAtPeriodEnd: sub.cancelAtPeriodEnd,
+              }
             : null,
         payments: payments.map((p) => ({
           id: p.id,

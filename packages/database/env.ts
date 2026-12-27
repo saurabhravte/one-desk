@@ -33,7 +33,7 @@ export function parseDatabaseEnv(source: Record<string, string | undefined>): Da
   if (!result.success) {
     throw new Error(
       `Invalid environment variables for @repo/database:\n${z.prettifyError(result.error)}\n` +
-      "See .env.example and docs/SETUP.md.",
+        "See .env.example and docs/SETUP.md.",
     );
   }
   return result.data;

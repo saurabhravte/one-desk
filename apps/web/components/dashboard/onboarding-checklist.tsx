@@ -91,8 +91,9 @@ export function OnboardingChecklist({ summary }: { summary: DashboardSummary }) 
         {steps.map((step) => (
           <li key={step.id} className="flex flex-wrap items-center gap-3">
             <span
-              className={`flex size-6 shrink-0 items-center justify-center rounded-full border ${step.done ? "bg-primary border-primary text-primary-foreground" : ""
-                }`}
+              className={`flex size-6 shrink-0 items-center justify-center rounded-full border ${
+                step.done ? "bg-primary border-primary text-primary-foreground" : ""
+              }`}
             >
               {step.done ? <Check aria-hidden className="size-4" /> : null}
             </span>

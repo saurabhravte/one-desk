@@ -51,7 +51,7 @@ export function toDriveFile(f: unknown): DriveFile | null {
 const FIELDS = "nextPageToken,files(id,name,mimeType,modifiedTime,webViewLink,owners(displayName))";
 
 export default class DriveService {
-  constructor(private readonly app: AppClient) { }
+  constructor(private readonly app: AppClient) {}
 
   /** Newest first; with `query`, files whose name or text contains it. */
   async list(

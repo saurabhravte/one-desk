@@ -130,7 +130,7 @@ export async function requestSse(
     if (data.length) onEvent(event, data.join("\n"));
   };
   try {
-    for (; ;) {
+    for (;;) {
       const { done, value } = await reader.read();
       if (done) break;
       buffer += decoder.decode(value, { stream: true }).replace(/\r\n/g, "\n");

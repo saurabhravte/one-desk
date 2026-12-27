@@ -101,7 +101,7 @@ export function MonthView({
                   "text-meta focus-visible:ring-ring/50 hover:bg-accent flex size-7 items-center justify-center self-start rounded-full outline-none focus-visible:ring-[3px]",
                   !inMonth && "text-muted-foreground",
                   day === today &&
-                  "bg-primary text-primary-foreground hover:bg-primary font-semibold",
+                    "bg-primary text-primary-foreground hover:bg-primary font-semibold",
                 )}
               >
                 {dayLabel(day, { day: "numeric" })}

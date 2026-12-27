@@ -296,16 +296,16 @@ export default class DashboardService {
     const toMail = (r: (typeof incoming)[number]): DashboardMail[] =>
       r.fromEmail.includes("@")
         ? [
-          {
-            id: r.id,
-            threadId: r.threadId,
-            fromName: r.fromName || null,
-            fromEmail: r.fromEmail,
-            subject: r.subject,
-            receivedAt: r.receivedAt.toISOString(),
-            priority: r.priority ?? "normal",
-          },
-        ]
+            {
+              id: r.id,
+              threadId: r.threadId,
+              fromName: r.fromName || null,
+              fromEmail: r.fromEmail,
+              subject: r.subject,
+              receivedAt: r.receivedAt.toISOString(),
+              priority: r.priority ?? "normal",
+            },
+          ]
         : [];
     return {
       connected,
@@ -391,16 +391,16 @@ export default class DashboardService {
       const toMail = (r: (typeof incoming)[number]): DashboardMail[] =>
         r.fromEmail.includes("@")
           ? [
-            {
-              id: r.id,
-              threadId: r.threadId,
-              fromName: r.fromName || null,
-              fromEmail: r.fromEmail,
-              subject: r.subject,
-              receivedAt: r.receivedAt.toISOString(),
-              priority: r.priority ?? "normal",
-            },
-          ]
+              {
+                id: r.id,
+                threadId: r.threadId,
+                fromName: r.fromName || null,
+                fromEmail: r.fromEmail,
+                subject: r.subject,
+                receivedAt: r.receivedAt.toISOString(),
+                priority: r.priority ?? "normal",
+              },
+            ]
           : [];
       const toMeeting = (r: (typeof upcoming)[number]): DashboardMeeting => ({
         id: r.id,

@@ -48,7 +48,7 @@ export function toVectorLiteral(v: number[]): string {
 type Item = { emailId?: string; eventId?: string; text: string };
 
 class EmbeddingsService {
-  constructor(private readonly ai: Pick<AiService, "run">) { }
+  constructor(private readonly ai: Pick<AiService, "run">) {}
 
   /**
    * Embeds up to BATCHES_PER_RUN × EMBED_BATCH items that have no vector for the

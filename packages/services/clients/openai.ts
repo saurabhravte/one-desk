@@ -24,15 +24,15 @@ function responsesBody(req: CompleteRequest) {
     max_output_tokens: req.maxTokens ?? 1024,
     ...(req.json
       ? {
-        text: {
-          format: {
-            type: "json_schema",
-            name: req.json.name,
-            schema: req.json.schema,
-            strict: true,
+          text: {
+            format: {
+              type: "json_schema",
+              name: req.json.name,
+              schema: req.json.schema,
+              strict: true,
+            },
           },
-        },
-      }
+        }
       : {}),
   };
 }

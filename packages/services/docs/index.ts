@@ -41,7 +41,7 @@ export const docCreateOutputSchema = z.object({ id: z.string(), url: z.string() 
 export const docUrl = (id: string) => `https://docs.google.com/document/d/${id}/edit`;
 
 export default class DocsService {
-  constructor(private readonly app: AppClient) { }
+  constructor(private readonly app: AppClient) {}
 
   async list(userId: string, input: { query?: string | undefined } = {}) {
     const out = await this.app.call(userId, "google_docs", "documents.searchDocuments", {
@@ -56,11 +56,11 @@ export default class DocsService {
         const id = str(f, "id");
         return id
           ? {
-            id,
-            name: str(f, "name") ?? "(untitled)",
-            modifiedAt: str(f, "modifiedTime"),
-            url: docUrl(id),
-          }
+              id,
+              name: str(f, "name") ?? "(untitled)",
+              modifiedAt: str(f, "modifiedTime"),
+              url: docUrl(id),
+            }
           : null;
       })
       .filter((f) => f !== null);

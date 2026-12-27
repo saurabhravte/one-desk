@@ -42,7 +42,7 @@ function toRequest(row: Row, userId: string): FeatureRequest {
 }
 
 class FeatureRequestsService {
-  constructor(private readonly history: HistoryService) { }
+  constructor(private readonly history: HistoryService) {}
 
   async list(
     userId: string,
