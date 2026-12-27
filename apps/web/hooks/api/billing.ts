@@ -8,9 +8,6 @@ export type BillingOverview = RouterOutputs["billing"]["overview"];
 export type CheckoutStart = RouterOutputs["billing"]["startCheckout"];
 export type CheckoutResult = RouterInputs["billing"]["confirmCheckout"];
 
-/** While a payment is being confirmed, ask again this often (no realtime until Phase 8). */
-export const ACTIVATING_POLL_MS = 3_000;
-
 export function useStartCheckout() {
   const client = useTRPCClient();
   return useMutation({ mutationFn: () => client.billing.startCheckout.mutate() });

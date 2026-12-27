@@ -12,7 +12,7 @@ import { env } from "~/env.js";
 import { createQueryClient } from "~/lib/query-client";
 import { authRetryLink } from "~/trpc/auth-link";
 import { TRPCProvider } from "~/trpc/client";
-import { createTRPCHttpBatchClientClient } from "~/trpc/create-client";
+import { createAppLinks } from "~/trpc/create-client";
 import { createSessionBridge } from "~/trpc/session-bridge";
 
 /** One stroke width everywhere; icons scale with text unless a size class is set (DESIGN §4). */
@@ -39,7 +39,7 @@ export const GlobalProviders: React.FC<{ children: React.ReactNode }> = ({ child
     createTRPCClient<ServerRouter>({
       links: [
         authRetryLink({ onSessionEnded: () => void bridge.endSession() }),
-        createTRPCHttpBatchClientClient({ getToken: bridge.getToken }),
+        createAppLinks(bridge.getToken),
       ],
     }),
   );

@@ -956,6 +956,48 @@ export function setConversation(
   return id;
 }
 
+type SearchOut = RouterOutputs["search"]["query"];
+type RealtimeTopic =
+  RouterOutputs["realtime"]["events"] extends AsyncIterable<infer T>
+  ? T extends { topic: infer Topic }
+  ? Topic
+  : never
+  : never;
+type SubscriptionCallbacks = {
+  onStarted?: () => void;
+  onData?: (data: { topic: RealtimeTopic }) => void;
+  onError?: (error: unknown) => void;
+  onComplete?: () => void;
+};
+
+/** Phase 8 fake state: open live streams, and text the assistant "writes" before replying. */
+export const phase8 = {
+  listeners: new Set<SubscriptionCallbacks>(),
+  /** Pieces of the reply streamed before the finished messages arrive. */
+  streamChunks: [] as string[],
+};
+
+/** The server says `topic` changed, to every open stream (T8.3). */
+export function emitRealtime(topic: RealtimeTopic) {
+  for (const l of phase8.listeners) l.onData?.({ topic });
+}
+
+/** The server ends every open stream (e.g. the sign-in token expired). */
+export function endRealtime() {
+  for (const l of [...phase8.listeners]) l.onComplete?.();
+}
+
+const phase8Defaults = {
+  realtimeReconcile: async (): Promise<RouterOutputs["realtime"]["reconcile"]> => ({
+    queued: true,
+  }),
+  searchQuery: async (): Promise<SearchOut> => ({
+    results: [],
+    notes: [],
+    tookMs: 12,
+  }),
+};
+
 export const api = {
   me: vi.fn(async () => ({
     sessionId: "sess_1",
@@ -1108,6 +1150,10 @@ export const api = {
     ) => ReturnType<typeof phase7Defaults.billingConfirm>
   >(phase7Defaults.billingConfirm),
   billingCancel: vi.fn(phase7Defaults.billingCancel),
+  realtimeReconcile: vi.fn(phase8Defaults.realtimeReconcile),
+  searchQuery: vi.fn<(input: RouterInputs["search"]["query"]) => Promise<SearchOut>>(
+    phase8Defaults.searchQuery,
+  ),
   dashboardOverview: vi.fn<
     (
       input: RouterInputs["dashboard"]["overview"],
@@ -1146,13 +1192,27 @@ function procedure<I>(path: string, fn: (input: I) => Promise<unknown>) {
   };
 }
 
+/** Like the real proxy's router-level pathFilter (e.g. trpc.gmail.pathFilter()). */
+function routerFilter(name: string) {
+  return () => ({
+    predicate: (query: { queryKey: readonly unknown[] }) => {
+      const head = query.queryKey[0];
+      return Array.isArray(head)
+        ? head[0] === name
+        : typeof head === "string" && (head === name || head.startsWith(`${name}.`));
+    },
+  });
+}
+
 export const fakeTrpc = {
   auth: {
+    pathFilter: routerFilter("auth"),
     me: { queryOptions: options("auth.me", () => api.me()) },
     sessions: { queryOptions: options("auth.sessions", () => api.sessions()) },
   },
   health: { getHealth: { queryOptions: options("health", async () => ({ status: "healthy" })) } },
   dashboard: {
+    pathFilter: routerFilter("dashboard"),
     summary: {
       queryOptions: options("dashboard.summary", () => api.summary()),
       pathFilter: () => ({ queryKey: ["dashboard.summary"] }),
@@ -1160,32 +1220,60 @@ export const fakeTrpc = {
     overview: procedure("dashboard.overview", api.dashboardOverview),
   },
   gmail: {
+    pathFilter: routerFilter("gmail"),
     list: procedure("gmail.list", (input: { view?: MailView }) => api.gmailList(input)),
     thread: procedure("gmail.thread", (input: { threadId: string }) => api.gmailThread(input)),
     labels: procedure("gmail.labels", () => api.gmailLabels()),
     drafts: procedure("gmail.drafts", () => api.drafts()),
   },
   calendar: {
+    pathFilter: routerFilter("calendar"),
     range: procedure("calendar.range", (input: { from: string; to: string }) =>
       api.calendarRange(input),
     ),
     event: procedure("calendar.event", (input: { id: string }) => api.calendarEvent(input)),
     preferences: procedure("calendar.preferences", () => api.calendarPreferences()),
   },
-  integrations: { list: { queryOptions: options("integrations.list", () => api.integrations()) } },
+  integrations: {
+    pathFilter: routerFilter("integrations"),
+    list: { queryOptions: options("integrations.list", () => api.integrations()) },
+  },
   ai: {
+    pathFilter: routerFilter("ai"),
     providers: procedure("ai.providers", () => api.aiProviders()),
     sessions: procedure("ai.sessions", () => api.aiSessions()),
     session: procedure("ai.session", (input: { id: string }) => api.aiSession(input)),
     recentActions: procedure("ai.recentActions", () => api.aiRecentActions()),
   },
   history: {
+    pathFilter: routerFilter("history"),
     list: procedure("history.list", api.historyList),
     stats: procedure("history.stats", () => api.historyStats()),
   },
   settings: { get: procedure("settings.get", () => api.settingsGet()) },
   featureRequests: { list: procedure("featureRequests.list", () => api.requestsList()) },
-  billing: { overview: procedure("billing.overview", () => api.billingOverview()) },
+  billing: {
+    pathFilter: routerFilter("billing"),
+    overview: procedure("billing.overview", () => api.billingOverview()),
+  },
+  search: { query: procedure("search.query", api.searchQuery) },
+  realtime: {
+    events: {
+      subscriptionOptions: (
+        _input: undefined,
+        opts: SubscriptionCallbacks & { enabled?: boolean },
+      ) => ({
+        ...opts,
+        enabled: opts.enabled ?? true,
+        queryKey: [["realtime", "events"], { type: "any" }],
+        subscribe: (callbacks: SubscriptionCallbacks) => {
+          phase8.listeners.add(callbacks);
+          queueMicrotask(() => callbacks.onStarted?.());
+          return { unsubscribe: () => phase8.listeners.delete(callbacks) };
+        },
+      }),
+    },
+  },
   drive: { list: procedure("drive.list", api.driveList) },
   sheets: {
     list: procedure("sheets.list", () => api.sheetsList()),
@@ -1273,6 +1361,18 @@ export const fakeClient = {
       mutate: (input: { provider: AiProviderId; model: string }) => api.aiSetModel(input),
     },
     send: { mutate: (input: { sessionId?: string; text: string }) => api.aiSend(input) },
+    /** Streams phase8.streamChunks, then the finished messages from api.aiSend (T8.6). */
+    sendStream: {
+      mutate: async (input: { sessionId?: string; text: string }) => {
+        const pending = api.aiSend(input);
+        pending.catch(() => undefined); // handled when the stream reaches it
+        return (async function* () {
+          yield { type: "reset" as const };
+          for (const text of phase8.streamChunks) yield { type: "text" as const, text };
+          yield { type: "done" as const, ...(await pending) };
+        })();
+      },
+    },
     approveAction: { mutate: (input: { messageId: string }) => api.aiApprove(input) },
     denyAction: { mutate: (input: { messageId: string }) => api.aiDeny(input) },
     editAction: { mutate: (input: Parameters<typeof api.aiEdit>[0]) => api.aiEdit(input) },
@@ -1291,6 +1391,7 @@ export const fakeClient = {
       mutate: (input: RouterInputs["featureRequests"]["setStatus"]) => api.requestsSetStatus(input),
     },
   },
+  realtime: { reconcile: { mutate: () => api.realtimeReconcile() } },
   billing: {
     startCheckout: { mutate: () => api.billingStart() },
     confirmCheckout: {
@@ -1432,6 +1533,16 @@ export function resetApi() {
     fn.mockReset();
     fn.mockImplementation(impl);
   }
+  for (const [name, impl] of Object.entries(phase8Defaults)) {
+    const fn = api[name as keyof typeof phase8Defaults] as unknown as {
+      mockReset: () => void;
+      mockImplementation: (f: unknown) => void;
+    };
+    fn.mockReset();
+    fn.mockImplementation(impl);
+  }
+  phase8.listeners.clear();
+  phase8.streamChunks = [];
   assistant.sessions.clear();
   setCalendar([]);
   setMailbox([]);

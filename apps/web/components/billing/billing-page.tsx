@@ -2,13 +2,12 @@
 
 import { useQuery } from "@tanstack/react-query";
 import { Check, InfoCircle } from "iconoir-react";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { ConfirmDialog, ListSkeleton, Problem } from "~/components/apps/shared";
 import { Alert, AlertDescription, AlertTitle } from "~/components/ui/alert";
 import { Button } from "~/components/ui/button";
 import { Progress } from "~/components/ui/progress";
 import {
-  ACTIVATING_POLL_MS,
   useCancelPro,
   useConfirmCheckout,
   useStartCheckout,
@@ -47,23 +46,20 @@ function day(iso: string): string {
 /**
  * /app/settings/billing (T7.5b, D22): your plan, today's use, Upgrade through Razorpay
  * Checkout, Cancel Pro, and past payments. The plan changes only after Razorpay confirms
- * (webhook); meanwhile the page says "activating" and checks again every few seconds.
+ * (webhook); meanwhile the page says "activating" until the live update arrives.
  */
 export function BillingPage() {
   const trpc = useTRPC();
   const [activatingSince, setActivatingSince] = useState<number | null>(null);
-  const overview = useQuery({
-    ...trpc.billing.overview.queryOptions(),
-    refetchInterval: (q) =>
-      activatingSince !== null &&
-        q.state.data?.plan !== "pro" &&
-        q.state.dataUpdatedAt - activatingSince < ACTIVATING_MAX_MS
-        ? ACTIVATING_POLL_MS
-        : false,
-  });
+  // No polling: Razorpay's webhook sends a live update when the plan changes (T8.3).
+  const overview = useQuery(trpc.billing.overview.queryOptions());
   const activating = activatingSince !== null && overview.data?.plan !== "pro";
-  // Measured by the last answer's time (each poll updates it), not the clock in render.
-  const waitedTooLong = activating && overview.dataUpdatedAt - activatingSince > ACTIVATING_MAX_MS;
+  const [waitedTooLong, setWaitedTooLong] = useState(false);
+  useEffect(() => {
+    if (activatingSince === null) return;
+    const timer = setTimeout(() => setWaitedTooLong(true), ACTIVATING_MAX_MS);
+    return () => clearTimeout(timer);
+  }, [activatingSince]);
 
   return (
     <div className="mx-auto flex w-full min-w-0 max-w-3xl flex-col gap-6 px-4 pb-10 sm:px-6">

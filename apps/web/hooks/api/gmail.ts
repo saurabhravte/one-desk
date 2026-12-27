@@ -26,8 +26,6 @@ type Trpc = RouterContext["trpc"];
 type Pages = InfiniteData<ConversationPage, string | null | undefined>;
 
 export const PAGE_SIZE = 50;
-/** How often the list re-checks while the first import is still running. */
-export const IMPORTING_POLL_MS = 5_000;
 
 export function conversationsOptions(trpc: Trpc, view: MailView, label?: string) {
   return {
@@ -35,9 +33,8 @@ export function conversationsOptions(trpc: Trpc, view: MailView, label?: string)
       { view, limit: PAGE_SIZE, ...(label ? { label } : {}) },
       { getNextPageParam: (last: ConversationPage) => last.nextCursor ?? undefined },
     ),
+    // No polling: the import job and push send a live update when mail changes (T8.3).
     ...QUERY_TIMES.mailList,
-    refetchInterval: (query: { state: { data: Pages | undefined } }) =>
-      query.state.data?.pages[0]?.sync.importing ? IMPORTING_POLL_MS : false,
   };
 }
 

@@ -12,19 +12,15 @@ export type IntegrationApp = IntegrationsOverview["apps"][number];
 /** Every app can be connected since Phase 6 (`available` stays in the API for older clients). */
 export type ConnectableProvider = IntegrationApp["provider"];
 
-/** How often to re-check while a connection is still being finished by the Hub. */
-export const CONNECTING_POLL_MS = 3_000;
-
 /**
  * Every app and its status. Shared by the Connect apps page, the sidebar and the
- * reconnect banner (one request). Polls only while something is "connecting".
+ * reconnect banner (one request).
  */
 export function integrationsOptions(trpc: RouterContext["trpc"]) {
   return {
     ...trpc.integrations.list.queryOptions(),
+    // No polling: connecting or disconnecting sends a live update to every tab (T8.3).
     ...QUERY_TIMES.integrations,
-    refetchInterval: (query: { state: { data: IntegrationsOverview | undefined } }) =>
-      query.state.data?.apps.some((a) => a.status === "connecting") ? CONNECTING_POLL_MS : false,
   };
 }
 

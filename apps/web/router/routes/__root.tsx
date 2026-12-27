@@ -1,6 +1,7 @@
 import { createRootRouteWithContext, Outlet, redirect } from "@tanstack/react-router";
 import { AppLayout } from "~/components/app/app-layout";
 import { ShortcutsProvider } from "~/components/shortcuts/shortcuts-provider";
+import { useRealtime } from "~/hooks/use-realtime";
 import { useThemeSync } from "~/hooks/use-theme-sync";
 import { usePresence } from "~/hooks/use-presence";
 import { useTimeZoneSync } from "~/hooks/use-time-zone-sync";
@@ -23,11 +24,12 @@ export const Route = createRootRouteWithContext<RouterContext>()({
   component: AppShell,
 });
 
-/** Every signed-in page: the layout, shortcuts, last-seen pings, time zone and theme. */
+/** Every signed-in page: the layout, shortcuts, live updates, last-seen pings, time zone and theme. */
 function AppShell() {
   usePresence();
   useTimeZoneSync();
   useThemeSync();
+  useRealtime();
   return (
     <ShortcutsProvider>
       <AppLayout>

@@ -19,15 +19,11 @@ export type Range = { from: string; to: string };
 
 type Trpc = RouterContext["trpc"];
 
-/** How often a range re-checks while the first import is still running. */
-export const IMPORTING_POLL_MS = 5_000;
-
 export function rangeOptions(trpc: Trpc, range: Range) {
   return {
     ...trpc.calendar.range.queryOptions(range),
+    // No polling: the import job and push send a live update when events change (T8.3).
     ...QUERY_TIMES.calendarRange,
-    refetchInterval: (query: { state: { data: CalendarRange | undefined } }) =>
-      query.state.data?.sync.importing ? IMPORTING_POLL_MS : false,
   };
 }
 
