@@ -149,6 +149,32 @@ describe("router security guards", () => {
     expect(offenders).toEqual([]);
   });
 
+  it("every procedure is on the REST API with an output schema, except three on purpose", () => {
+    // Reviewed in T9.8 (SECURITY §13). The mobile app uses the tRPC client for these.
+    const NOT_ON_REST: Record<string, string> = {
+      "ai.sendStream": "streams the reply; ai.send is the REST version",
+      "realtime.events": "an SSE subscription, not a request and response",
+      "search.query": "nested filters can't be a GET query string; tracked in TRACKER",
+    };
+    const missingMeta: string[] = [];
+    const missingOutput: string[] = [];
+    for (const [path, procedure] of procedures) {
+      const def = procedure._def as {
+        type: string;
+        meta?: { openapi?: unknown };
+        output?: unknown;
+      };
+      if (!def.meta?.openapi && !(path in NOT_ON_REST)) missingMeta.push(path);
+      if (!def.output && def.type !== "subscription" && !(path in NOT_ON_REST))
+        missingOutput.push(path);
+    }
+    expect(missingMeta).toEqual([]);
+    expect(missingOutput).toEqual([]);
+    for (const path of Object.keys(NOT_ON_REST)) {
+      expect(procedures.map(([p]) => p)).toContain(path);
+    }
+  });
+
   it("only the health route uses publicProcedure", () => {
     const root = join(__dirname, "routes");
     const files: string[] = [];
@@ -881,6 +907,23 @@ describe("signed-in procedures", () => {
     expect(
       await systemDb.select().from(historyLogTable).where(eq(historyLogTable.userId, me.userId)),
     ).toHaveLength(3); // the change, its undo, the suggestion
+  });
+
+  it("the live stream refuses forged, expired and oversized tokens (SECURITY §8b)", async () => {
+    for (const token of [
+      signTestSessionToken({ sub: "user_me", forged: true }),
+      signTestSessionToken({ sub: "user_me", expiresIn: -120 }),
+      "x".repeat(9_000),
+    ]) {
+      const ctx = await createContext({
+        req: { headers: {} },
+        info: { connectionParams: { token } },
+      });
+      await expect(ctx.getAuth()).rejects.toMatchObject({ code: "UNAUTHORIZED" });
+      await expect(createCaller(ctx).realtime.events()).rejects.toMatchObject({
+        code: "UNAUTHORIZED",
+      });
+    }
   });
 
   it("phase 8: live events reach only their person; search, reconcile and streamed sends work", async () => {
