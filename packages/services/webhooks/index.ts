@@ -1,13 +1,15 @@
 /**
  * WebhooksService: verify → idempotency row → dispatch to the owning module
  * (SECURITY §8). Only the HTTP shell lives in apps/api. Runs as app_system.
- * Clerk and Razorpay (T7.5b); Corsair joins in T8.2.
+ * Clerk, Razorpay (T7.5b) and Corsair push (T8.2).
  */
 import { and, eq, sql, systemDb } from "@repo/database";
-import { webhookEventsTable } from "@repo/database/schema";
+import { usersTable, webhookEventsTable } from "@repo/database/schema";
 import { logger } from "@repo/logger";
 import { createHash } from "node:crypto";
 import type BillingService from "../billing";
+import type SyncService from "../sync";
+import { PUSH_DEBOUNCE_SECONDS } from "../sync";
 import type { RazorpayEvent } from "../billing";
 import { razorpayConfig, verifyWebhookSignature } from "../clients/razorpay";
 import {
@@ -37,7 +39,52 @@ class WebhooksService {
     private readonly users: UserService,
     private readonly history: HistoryService,
     private readonly billing?: BillingService,
+    private readonly sync?: SyncService,
   ) { }
+
+  /**
+   * Corsair push (T8.1, T8.2): Corsair already checked the notification and found the
+   * tenant. We check the tenant is one of our people, record the event once (a repeat
+   * is skipped), and queue a quick sync a moment later so a burst becomes one sync.
+   */
+  async handleCorsairChange(
+    provider: "gmail" | "google_calendar",
+    tenantId: string,
+    data: unknown,
+  ): Promise<WebhookOutcome> {
+    if (!this.sync || !/^[0-9a-f-]{36}$/i.test(tenantId)) {
+      return { status: "rejected", reason: "unknown-tenant" };
+    }
+    const [user] = await systemDb
+      .select({ id: usersTable.id })
+      .from(usersTable)
+      .where(eq(usersTable.id, tenantId));
+    if (!user) return { status: "rejected", reason: "unknown-tenant" };
+    const type =
+      typeof (data as { type?: unknown })?.type === "string"
+        ? String((data as { type: string }).type).slice(0, 40)
+        : "changed";
+    const eventType = `${provider}.${type}`;
+    const eventId = `sha256:${createHash("sha256")
+      .update(`${provider}|${tenantId}|${JSON.stringify(data ?? null)}`)
+      .digest("hex")}`;
+    if (!(await this.claim("corsair", eventId, eventType))) {
+      return { status: "skipped", reason: "duplicate", eventType };
+    }
+    const queued = await this.sync.queue(
+      user.id,
+      provider === "gmail" ? "gmail" : "calendar",
+      PUSH_DEBOUNCE_SECONDS,
+    );
+    await this.finish("corsair", eventId, {
+      status: queued ? "processed" : "failed",
+      userId: user.id,
+      ...(queued ? {} : { error: "could not queue sync" }),
+    });
+    return queued
+      ? { status: "processed", eventType }
+      : { status: "rejected", reason: "queue-unavailable" };
+  }
 
   /**
    * Records the event once. A duplicate of a processed/skipped event returns false;

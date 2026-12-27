@@ -66,6 +66,7 @@ import {
   type AppToolset,
 } from "./app-tools";
 import { agentSystem, stepSchema, untrusted } from "./prompts";
+import { ReplyExtractor, type AgentStreamEvent } from "./stream";
 import {
   PROPOSING_TOOLS,
   TOOL_NAMES,
@@ -231,6 +232,8 @@ export default class AgentService {
     userId: string,
     input: { sessionId?: string | undefined; text: string },
     now: Date = new Date(),
+    /** Called with the reply as it is written (T8.3); the stored reply is the same text. */
+    onStream?: (event: AgentStreamEvent) => void,
   ): Promise<{ sessionId: string; messages: AgentMessage[] }> {
     const text = input.text.trim();
     const { sessionId, userMessage, isNew } = await withUserTx(userId, async (tx) => {
@@ -276,7 +279,7 @@ export default class AgentService {
             .set({ provider: client.provider, model })
             .where(eq(agentSessionsTable.id, sessionId)),
         );
-        await this.turn(userId, sessionId, client, model, now, created);
+        await this.turn(userId, sessionId, client, model, now, created, onStream);
       });
     } catch (error) {
       // Keep the person's message; say plainly why there's no answer.
@@ -295,6 +298,7 @@ export default class AgentService {
     model: string,
     now: Date,
     created: MessageRow[],
+    onStream?: (event: AgentStreamEvent) => void,
   ): Promise<void> {
     const context = await this.context(userId, sessionId);
     const scratch: LlmMessage[] = [];
@@ -310,13 +314,21 @@ export default class AgentService {
         tools: [...TOOL_SPECS, ...context.appTools.map((n) => APP_TOOLS[n].spec)],
         mayAsk: !stopAsking,
       });
-      const out = await client.complete({
+      const request = {
         model,
         system,
         maxTokens: 1_200,
         json: { name: "assistant_step", schema: stepSchema([...TOOL_NAMES, ...context.appTools]) },
         messages: [...context.messages, ...scratch],
-      });
+      };
+      let out;
+      if (onStream && client.stream) {
+        onStream({ type: "reset" });
+        const extractor = new ReplyExtractor((text) => onStream({ type: "text", text }));
+        out = await client.stream(request, (piece) => extractor.push(piece));
+      } else {
+        out = await client.complete(request);
+      }
       const parsed = readStep(out.text);
       if (!parsed) {
         if (++invalid >= 2) break;

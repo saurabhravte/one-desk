@@ -26,6 +26,11 @@ const QUEUE_OPTIONS: Record<
   "calendar-import": { retryLimit: 3, retryDelay: 60, expireInSeconds: 10 * 60 },
   // 20 short AI calls; a failure is retried once, the next sync queues the rest anyway.
   "classify-mail": { retryLimit: 1, retryDelay: 30, expireInSeconds: 5 * 60 },
+  // Quick syncs after push or reopening (T8.1, T8.4); the next one catches up anyway.
+  "gmail-sync": { retryLimit: 2, retryDelay: 30, expireInSeconds: 5 * 60 },
+  "calendar-sync": { retryLimit: 2, retryDelay: 30, expireInSeconds: 5 * 60 },
+  // Up to 256 items per run in four AI calls (T8.7).
+  "embed-new": { retryLimit: 1, retryDelay: 60, expireInSeconds: 10 * 60 },
 };
 
 const DATA_SCHEMAS: { [N in JobName]: z.ZodType<JobData<N>> } = {
@@ -33,6 +38,9 @@ const DATA_SCHEMAS: { [N in JobName]: z.ZodType<JobData<N>> } = {
   "gmail-send": z.object({ userId: z.uuid(), actionId: z.uuid() }),
   "calendar-import": z.object({ userId: z.uuid() }),
   "classify-mail": z.object({ userId: z.uuid() }),
+  "gmail-sync": z.object({ userId: z.uuid() }),
+  "calendar-sync": z.object({ userId: z.uuid() }),
+  "embed-new": z.object({ userId: z.uuid() }),
 };
 
 /** Hourly: removes attachment uploads older than a day (D85). */

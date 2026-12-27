@@ -14,7 +14,8 @@
     "check-types": "turbo run check-types",
     "typecheck": "turbo run check-types",
     "test": "dotenv -- turbo run test",
-    "auth:check": "dotenv -- pnpm --filter @repo/api auth:check"
+    "auth:check": "dotenv -- pnpm --filter @repo/api auth:check",
+    "bench:search": "dotenv -- pnpm --filter @repo/api exec tsx ../../packages/services/search/bench.ts"
   },
   "devDependencies": {
     "prettier": "^3.10.2",

@@ -17,6 +17,7 @@ import {
   type CorsairGateway,
   type CorsairPluginId,
 } from "../clients/corsair";
+import { publish } from "../realtime";
 import type HistoryService from "../history";
 import { withUserTx } from "../utils/db-context";
 import { enqueueJob } from "../utils/jobs";
@@ -175,6 +176,8 @@ export default class IntegrationsService {
           and(eq(connectedAccountsTable.userId, userId), eq(connectedAccountsTable.id, pending.id)),
         ),
     );
+    // Other open tabs (and the sidebar) update at once (T8.3).
+    await publish(userId, "apps");
     return { returnTo: pending.returnTo!, provider: pending.provider, status: pending.status };
   }
 
@@ -214,6 +217,7 @@ export default class IntegrationsService {
         });
       }
     });
+    await publish(userId, "apps");
   }
 
   /**

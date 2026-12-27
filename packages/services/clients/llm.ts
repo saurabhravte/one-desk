@@ -24,12 +24,26 @@ export type CompleteResult = {
   usage: { inputTokens: number; outputTokens: number };
 };
 
+export type EmbedResult = {
+  vectors: number[][];
+  /** Vectors from different models can't be compared, so this is stored with them. */
+  model: string;
+  usage: { inputTokens: number };
+};
+
 export interface LlmClient {
   readonly provider: AiProvider;
   /** A minimal signed-in call (list models). Throws LlmError when the key doesn't work. */
   checkKey(): Promise<void>;
   complete(request: CompleteRequest): Promise<CompleteResult>;
+  /** Like `complete`, calling `onText` with each piece of text as it arrives (T8.3). */
+  stream?(request: CompleteRequest, onText: (text: string) => void): Promise<CompleteResult>;
+  /** 1,536 numbers per text, for meaning-based search (T8.7). Not offered by Claude. */
+  embed?(texts: string[]): Promise<EmbedResult>;
 }
+
+/** Texts per embeddings call (both providers accept at least this many). */
+export const EMBED_BATCH = 64;
 
 /**
  * Why a provider call failed, without the key or the provider's message text:
@@ -75,6 +89,72 @@ export async function requestJson<T>(
   if (res.status === 429) throw new LlmError("rate_limited", res.status);
   if (res.status >= 500) throw new LlmError("unavailable", res.status);
   throw new LlmError("bad_request", res.status);
+}
+
+/**
+ * POST that answers with server-sent events: calls `onEvent(event, data)` for each
+ * event, with the same error mapping as `requestJson` when the answer isn't OK.
+ */
+export async function requestSse(
+  fetchImpl: Fetch,
+  url: string,
+  init: RequestInit,
+  timeoutMs: number,
+  onEvent: (event: string | null, data: string) => void,
+  isAuthError: (status: number, body: unknown) => boolean = (status) =>
+    status === 401 || status === 403,
+): Promise<void> {
+  let res: Response;
+  try {
+    res = await fetchImpl(url, { ...init, signal: AbortSignal.timeout(timeoutMs) });
+  } catch {
+    throw new LlmError("unavailable", null);
+  }
+  if (!res.ok || !res.body) {
+    const body: unknown = await res.json().catch(() => null);
+    if (isAuthError(res.status, body)) throw new LlmError("auth", res.status);
+    if (res.status === 429) throw new LlmError("rate_limited", res.status);
+    if (res.status >= 500 || !res.body) throw new LlmError("unavailable", res.status);
+    throw new LlmError("bad_request", res.status);
+  }
+  const reader = res.body.getReader();
+  const decoder = new TextDecoder();
+  let buffer = "";
+  const flush = (block: string) => {
+    let event: string | null = null;
+    const data: string[] = [];
+    for (const line of block.split("\n")) {
+      if (line.startsWith("event:")) event = line.slice(6).trim();
+      else if (line.startsWith("data:")) data.push(line.slice(5).replace(/^ /, ""));
+    }
+    if (data.length) onEvent(event, data.join("\n"));
+  };
+  try {
+    for (; ;) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      buffer += decoder.decode(value, { stream: true }).replace(/\r\n/g, "\n");
+      let cut: number;
+      while ((cut = buffer.indexOf("\n\n")) >= 0) {
+        flush(buffer.slice(0, cut));
+        buffer = buffer.slice(cut + 2);
+      }
+    }
+  } catch (error) {
+    if (error instanceof LlmError) throw error;
+    throw new LlmError("unavailable", null);
+  }
+  if (buffer.trim()) flush(buffer);
+}
+
+/** Parses one event's JSON; a broken chunk is skipped rather than failing the reply. */
+export function sseJson<T>(data: string): T | null {
+  if (data === "[DONE]") return null;
+  try {
+    return JSON.parse(data) as T;
+  } catch {
+    return null;
+  }
 }
 
 /** A client for a provider and key. */

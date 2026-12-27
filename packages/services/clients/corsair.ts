@@ -23,6 +23,7 @@
  *   the moment it takes to read them (forwarding, reopening a draft).
  */
 import { AsyncLocalStorage } from "node:async_hooks";
+import { logger } from "@repo/logger";
 import { randomUUID } from "node:crypto";
 import { and, eq, getCorsairPool, systemDb } from "@repo/database";
 import { corsairPermissionsTable } from "@repo/database/schema";
@@ -281,6 +282,39 @@ export function heldApprovalToken(error: unknown): string | null {
 
 export type CorsairSecrets = { kek: string; projectApiKey: string; signingSecret: string };
 
+/**
+ * Push (T8.1, T8.2): Corsair verifies each Gmail / Calendar notification and finds the
+ * person (tenant); then this listener hears about it. Installed by apps/api at start-up.
+ * It must be quick and must not throw: Corsair is still answering the notification.
+ */
+export type AppChangeListener = (
+  provider: "gmail" | "google_calendar",
+  tenantId: string,
+  data: unknown,
+) => Promise<void>;
+let changeListener: AppChangeListener | null = null;
+
+export function onAppChange(listener: AppChangeListener | null): void {
+  changeListener = listener;
+}
+
+/** Runs the listener after a verified notification; errors are logged, never thrown. */
+export async function notifyAppChange(
+  provider: "gmail" | "google_calendar",
+  ctx: { tenantId?: string },
+  response: unknown,
+): Promise<void> {
+  if (!changeListener || !ctx.tenantId) return;
+  try {
+    await changeListener(provider, ctx.tenantId, (response as { data?: unknown })?.data ?? null);
+  } catch (error) {
+    logger.error("Push notification handling failed", {
+      provider,
+      error: (error as Error).name,
+    });
+  }
+}
+
 function build(secrets: CorsairSecrets) {
   installAttachmentSink();
   // D80: our own UI actions are allowed (cautious); the assistant is tightened with runAsAgent.
@@ -301,8 +335,20 @@ function build(secrets: CorsairSecrets) {
     // Phase 6 apps: cautious for people (reads and writes; nothing destructive is used),
     // strict for the assistant, whose writes are held for approval (D94).
     plugins: [
-      gmail(gmailPermissions),
-      googlecalendar(calendarPermissions),
+      gmail({
+        ...gmailPermissions,
+        webhookHooks: {
+          messageChanged: { after: (ctx, response) => notifyAppChange("gmail", ctx, response) },
+        },
+      }),
+      googlecalendar({
+        ...calendarPermissions,
+        webhookHooks: {
+          onEventChanged: {
+            after: (ctx, response) => notifyAppChange("google_calendar", ctx, response),
+          },
+        },
+      }),
       googledrive(cautious),
       googlesheets(cautious),
       googledocs(cautious),

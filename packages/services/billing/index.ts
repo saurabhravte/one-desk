@@ -20,6 +20,7 @@ import {
   type RazorpaySubscription,
 } from "../clients/razorpay";
 import type HistoryService from "../history";
+import { publish } from "../realtime";
 import { localDateKey } from "../utils/dates";
 import { withSystemTx, withUserTx } from "../utils/db-context";
 import { ConflictError, NotConfiguredError, NotFoundError, ValidationError } from "../utils/errors";
@@ -284,7 +285,7 @@ class BillingService {
     const entity = event.payload?.subscription?.entity;
     if (!entity?.id) return null;
     const subId = entity.id;
-    return withSystemTx(async (tx) => {
+    const userId = await withSystemTx(async (tx) => {
       const [sub] = await tx
         .select()
         .from(subscriptionsTable)
@@ -308,6 +309,9 @@ class BillingService {
       await this.syncPlan(tx, sub.userId, status);
       return sub.userId;
     });
+    // The billing page (and plan badge) refresh at once, without polling (T8.3).
+    if (userId) await publish(userId, "billing");
+    return userId;
   }
 
   private async recordPayment(

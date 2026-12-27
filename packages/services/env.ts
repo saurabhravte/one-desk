@@ -77,10 +77,16 @@ const envSchema = z
 
     // Billing (Phase 7, D22). All four or none; without them the billing page says
     // upgrading isn't set up. Test keys (rzp_test_) in development.
-    RAZORPAY_KEY_ID: z.string().regex(/^rzp_(test|live)_[A-Za-z0-9]+$/).optional(),
+    RAZORPAY_KEY_ID: z
+      .string()
+      .regex(/^rzp_(test|live)_[A-Za-z0-9]+$/)
+      .optional(),
     RAZORPAY_KEY_SECRET: z.string().min(10).optional(),
     RAZORPAY_WEBHOOK_SECRET: z.string().min(8).optional(),
-    RAZORPAY_PRO_PLAN_ID: z.string().regex(/^plan_[A-Za-z0-9]+$/).optional(),
+    RAZORPAY_PRO_PLAN_ID: z
+      .string()
+      .regex(/^plan_[A-Za-z0-9]+$/)
+      .optional(),
   })
   .superRefine((e, ctx) => {
     const set = [e.CORSAIR_KEK, e.CORSAIR_API_KEY, e.CORSAIR_SIGNING_SECRET].filter(Boolean).length;

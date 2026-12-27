@@ -10,6 +10,9 @@ export const JOB_NAMES = [
   "gmail-send",
   "calendar-import",
   "classify-mail",
+  "gmail-sync",
+  "calendar-sync",
+  "embed-new",
 ] as const;
 export type JobName = (typeof JOB_NAMES)[number];
 /** Job data never carries secrets or mail content: who it's for, and row ids. */
@@ -21,6 +24,11 @@ export type JobDataMap = {
   "calendar-import": { userId: string };
   /** Sorts new inbox mail by priority with the person's AI (T5.2). */
   "classify-mail": { userId: string };
+  /** Gmail or Calendar told us something changed (push, T8.1), or the app reopened (T8.4). */
+  "gmail-sync": { userId: string };
+  "calendar-sync": { userId: string };
+  /** Embeds mail and events that have no vector yet, in small batches (T8.7). */
+  "embed-new": { userId: string };
 };
 export type JobData<N extends JobName = JobName> = JobDataMap[N];
 export type EnqueueOptions = {

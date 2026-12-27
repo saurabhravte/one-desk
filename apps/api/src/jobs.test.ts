@@ -23,6 +23,9 @@ beforeAll(async () => {
       "gmail-send": send,
       "calendar-import": handler,
       "classify-mail": handler,
+      "gmail-sync": handler,
+      "calendar-sync": handler,
+      "embed-new": handler,
     },
     pollingIntervalSeconds: 0.5,
   });

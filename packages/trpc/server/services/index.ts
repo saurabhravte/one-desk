@@ -26,6 +26,9 @@ import BillingService from "@repo/services/billing";
 import FeatureRequestsService from "@repo/services/feature-requests";
 import HistoryUndoService from "@repo/services/history/undo";
 import SettingsService from "@repo/services/settings";
+import EmbeddingsService from "@repo/services/search/embeddings";
+import SearchService from "@repo/services/search";
+import SyncService from "@repo/services/sync";
 
 export const historyService = new HistoryService();
 export const userService = new UserService();
@@ -76,4 +79,13 @@ export const historyUndoService = new HistoryUndoService(
 );
 export const featureRequestsService = new FeatureRequestsService(historyService);
 export const billingService = new BillingService(historyService);
-export const webhooksService = new WebhooksService(userService, historyService, billingService);
+// Phase 8: push → sync → live updates, embeddings and search.
+export const syncService = new SyncService(gmailService, calendarService);
+export const embeddingsService = new EmbeddingsService(aiService);
+export const searchService = new SearchService(embeddingsService);
+export const webhooksService = new WebhooksService(
+  userService,
+  historyService,
+  billingService,
+  syncService,
+);
