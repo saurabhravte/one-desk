@@ -109,9 +109,17 @@ Sign-in/sign-up brute force is handled by Clerk (lockout); our forms surface Cle
 
 ## 8b. Realtime (SSE) authentication
 
-- `httpSubscriptionLink` uses EventSource, which cannot set headers, so the Clerk JWT is sent as a connection param on connect; it is verified with the same `verifyToken` + `iss` checks as the bearer header. Tokens in URLs are redacted from access logs.
-- The stream is closed when the token's `exp` passes (60 s heartbeat check); the client reconnects with a fresh token.
-- Each subscription is filtered to `ctx.userId` server-side; `LISTEN/NOTIFY` payloads carry only `{ userId, type }`, never content.
+- `httpSubscriptionLink` uses EventSource, which cannot set headers, so the Clerk JWT is sent as a connection param on connect (at most 8 KB); it is verified with the same checks as the bearer header (`createContext`). The request log writes the path without the query string, so the token is never logged.
+- The stream ends when the token's `exp` passes (a timer set from `exp`, plus 15 s pings); the browser starts again with a fresh token.
+- Each subscription is filtered to `ctx.auth.userId` server-side; `NOTIFY` payloads carry only `{ "u": userId, "t": topic }`, never content, and the listener drops anything that isn't a uuid + known topic.
+- Streamed assistant replies (`ai.sendStream`) go back in the HTTP response of the person who asked; they never pass through NOTIFY.
+- Corsair push (`webhookHooks`): Corsair verifies the Hub's signature; the tenant must be an existing user; the change only queues a sync for that person (nothing from the payload is stored).
+
+## 8c. Search and embeddings (Phase 8)
+
+- `search.query` has no user id in its input; every query runs in `withUserTx` (RLS) and filters by the signed-in person. `embeddings` has owner-only RLS (FORCE), and the meaning search compares only that person's vectors.
+- Text sent for embedding (subject, sender, snippet; event title, place, notes, all capped) goes only to the person's own AI provider, or OpenAI with the app key on Pro, the same as the assistant. Free people without an OpenAI/Gemini key get no embeddings.
+- Typed search operators are turned into plain words (`plainWords`); names and labels are quoted, so a filter can't add Gmail operators.
 
 ## 9. AI agent safety
 

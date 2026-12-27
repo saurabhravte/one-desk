@@ -185,6 +185,20 @@ Without these settings OneDesk runs on Free and the billing page says upgrading 
 
 To try admin features (changing a feature request's status), make yourself an admin: `UPDATE users SET role = 'admin' WHERE email = 'you@example.com';`.
 
+### 7f. Live updates and search (Phase 8)
+
+Everything here uses the same ngrok tunnel as §7b; one tunnel serves Corsair, Clerk and Razorpay. Plan 10 minutes.
+
+1. Keep `ngrok http 8000` running and `CORSAIR_DELIVERY_URL` pointing at it (§7b step 4), then `pnpm db:migrate` (Phase 8 adds migrations 0020–0021) and `pnpm dev`.
+2. Open OneDesk with Gmail connected and leave the **Inbox** open. From another account (or your phone), send yourself an email. It should appear within about 5 seconds without reloading. In the API terminal you'll see `gmail-sync` run; nothing of the email is logged.
+3. Open a second tab, archive a conversation in Gmail itself and watch both tabs update. Close the laptop lid for a minute and open it again: OneDesk catches up by itself (it asks the server to check Gmail and Calendar whenever the live connection starts).
+4. In Google Calendar, add an event for tomorrow. **Calendar** and the dashboard's Upcoming meetings update by themselves.
+5. **Assistant:** ask anything; the reply appears as it's written.
+6. **Search** (`/` or the Search item): type `invoice` and press Enter. With an OpenAI or Gemini key saved (or Pro), results found by meaning appear once your mail has been embedded (a background job, `embed-new`, a few minutes after the import). Try **From**, the dates, **Has attachment** and a **Label**: results say whether they came from Words, Meaning or Gmail. With only a Claude key, a note says meaning search needs OpenAI or Gemini.
+7. Optional: `pnpm bench:search` fills a throwaway user with 50,000 emails, times 40 searches and deletes them again (about 2 minutes; expect p95 well under 1 s).
+
+If new mail doesn't appear by itself: check that the tunnel is up and `CORSAIR_DELIVERY_URL` matches it, that the API log shows no "Push notification handling failed" errors, and that `JOBS_ENABLED` isn't `false`. Reloading always shows the latest (it syncs when the app opens).
+
 ## 7d. Signed in, but sent back to the sign-in page
 
 **First run `pnpm auth:check`.** It checks the root `.env` against your Clerk app (issuer, signing key, secret key, audience, your clock, WEB_URL), prints ✓ or ✗ for each, and says what to change. It never prints a key.
