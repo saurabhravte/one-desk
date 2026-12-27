@@ -6,6 +6,7 @@ import { QUERY_TIMES } from "~/lib/query-client";
 import type { RouterContext } from "~/router/context";
 import { useTRPC, useTRPCClient } from "~/trpc/client";
 
+export type SendOutput = RouterOutputs["ai"]["send"];
 export type AiProviders = RouterOutputs["ai"]["providers"];
 export type AiProviderInfo = AiProviders["providers"][number];
 export type AiProviderId = AiProviderInfo["id"];
@@ -116,12 +117,33 @@ function useMergeMessages() {
 }
 
 /** Sends a message; answers, questions and previews come back in one reply. */
-export function useSendMessage() {
+/**
+ * Sends a message and streams the reply (T8.6). `onLive` gets the reply as it is written
+ * (null when a step starts over, e.g. after a tool ran); the finished messages then
+ * replace the live text.
+ */
+export function useSendMessage(onLive?: (text: string | null) => void) {
   const client = useTRPCClient();
   const merge = useMergeMessages();
   return useMutation({
-    mutationFn: (input: { sessionId?: string; text: string }) => client.ai.send.mutate(input),
+    mutationFn: async (input: { sessionId?: string; text: string }): Promise<SendOutput> => {
+      const stream = await client.ai.sendStream.mutate(input);
+      let live = "";
+      for await (const event of stream) {
+        if (event.type === "reset") {
+          live = "";
+          onLive?.(null);
+        } else if (event.type === "text") {
+          live += event.text;
+          onLive?.(live);
+        } else {
+          return { sessionId: event.sessionId, messages: event.messages };
+        }
+      }
+      throw new Error("The assistant stopped before finishing. Try again.");
+    },
     onSuccess: (out) => merge(out.sessionId, out.messages),
+    onSettled: () => onLive?.(null),
   });
 }
 

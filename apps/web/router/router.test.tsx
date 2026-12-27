@@ -5,7 +5,7 @@
  * sign-in with a way back.
  */
 import { isRedirect } from "@tanstack/react-router";
-import { screen, within } from "@testing-library/react";
+import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { signInHref } from "./context";
@@ -51,7 +51,13 @@ describe("deep links under /app", () => {
 
   it("validates search params", async () => {
     await at("/app/search?q=%20invoice%20&junk=1");
-    expect(await screen.findByText("You searched for “invoice”.")).toBeTruthy();
+    const box = await screen.findByRole<HTMLInputElement>("searchbox", {
+      name: "Search mail and events",
+    });
+    expect(box.value).toBe("invoice");
+    await waitFor(() =>
+      expect(api.searchQuery).toHaveBeenCalledWith(expect.objectContaining({ text: "invoice" })),
+    );
   });
 
   it("opens a draft from its link", async () => {

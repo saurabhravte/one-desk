@@ -52,7 +52,9 @@ export function AssistantPage({ sessionId }: { sessionId: string | null }) {
   const navigate = useNavigate();
   const status = useQuery(aiProvidersOptions(trpc));
   const session = useSession(sessionId);
-  const send = useSendMessage();
+  /** The reply as it is being written (T8.6). */
+  const [live, setLive] = useState<string | null>(null);
+  const send = useSendMessage(setLive);
   const remove = useDeleteSession();
   const [panelOpen, setPanelOpen] = useState(true);
   const [sheetOpen, setSheetOpen] = useState(false);
@@ -65,7 +67,7 @@ export function AssistantPage({ sessionId }: { sessionId: string | null }) {
   const messages = session.data?.messages ?? [];
   useEffect(() => {
     endRef.current?.scrollIntoView?.({ block: "end" });
-  }, [messages.length, sending]);
+  }, [messages.length, sending, live]);
 
   const submit = (text: string) => {
     const trimmed = text.trim();
@@ -173,13 +175,20 @@ export function AssistantPage({ sessionId }: { sessionId: string | null }) {
                 {sending ? (
                   <>
                     <Bubble role="user">{sending}</Bubble>
-                    <li className="text-small text-muted-foreground flex items-center gap-2">
-                      <Sparks
-                        aria-hidden
-                        className="text-highlight animate-pulse motion-reduce:animate-none"
-                      />
-                      Thinking…
-                    </li>
+                    {live ? (
+                      <Bubble role="assistant">
+                        {live}
+                        <span className="sr-only"> (still writing)</span>
+                      </Bubble>
+                    ) : (
+                      <li className="text-small text-muted-foreground flex items-center gap-2">
+                        <Sparks
+                          aria-hidden
+                          className="text-highlight animate-pulse motion-reduce:animate-none"
+                        />
+                        Thinking…
+                      </li>
+                    )}
                   </>
                 ) : null}
               </ol>

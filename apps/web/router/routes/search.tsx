@@ -1,6 +1,6 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { z } from "zod";
-import { ComingSoon } from "~/components/app/coming-soon";
+import { SearchPage } from "~/components/search/search-page";
 
 /** ?q= is typed and validated; anything else in the address is dropped. */
 const searchSchema = z.object({
@@ -14,9 +14,5 @@ export const Route = createFileRoute("/search")({
 
 function Search() {
   const { q } = Route.useSearch();
-  return (
-    <ComingSoon title="Search" phase={8} description="Find mail, events and history in one place.">
-      {q ? <p className="text-meta text-muted-foreground">You searched for “{q}”.</p> : null}
-    </ComingSoon>
-  );
+  return <SearchPage q={q || undefined} />;
 }
