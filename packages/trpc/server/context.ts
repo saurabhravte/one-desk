@@ -41,9 +41,22 @@ export function createContextFromToken(token: string | null, requestId?: string)
 
 type HeaderBag = { headers: Record<string, string | string[] | undefined>; id?: string };
 
-/** Express (tRPC + OpenAPI) adapter. */
-export async function createContext({ req }: { req: HeaderBag }) {
-  return createContextFromToken(bearerToken(req.headers.authorization), req.id);
+/**
+ * Express (tRPC + OpenAPI) adapter. The live-updates stream (EventSource) can't send
+ * headers, so its token comes in tRPC's connection params instead (T8.3, SECURITY §8b).
+ */
+export async function createContext({
+  req,
+  info,
+}: {
+  req: HeaderBag;
+  info?: { connectionParams?: Record<string, string | undefined> | null };
+}) {
+  const fromParams = info?.connectionParams?.token;
+  const token =
+    bearerToken(req.headers.authorization) ??
+    (typeof fromParams === "string" && fromParams.length < 8_192 ? fromParams : null);
+  return createContextFromToken(token, req.id);
 }
 
 export type Context = Awaited<ReturnType<typeof createContext>>;

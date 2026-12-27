@@ -20,6 +20,7 @@ import {
   sessionOutputSchema,
   sessionsOutputSchema,
 } from "@repo/services/ai/agent-model";
+import type { AgentStreamEvent } from "@repo/services/ai/stream";
 import { zodUndefinedModel } from "../../schema";
 import { agentService, aiService } from "../../services";
 import { protectedProcedure, rateLimitedProcedure, router } from "../../trpc";
@@ -105,6 +106,46 @@ export const aiRouter = router({
     .input(sendInputSchema)
     .output(sendOutputSchema)
     .mutation(({ ctx, input }) => agentService.send(ctx.auth.userId, input)),
+
+  /**
+   * Same as `send`, but the reply arrives word by word (T8.3): yields `reset` / `text`
+   * events while the assistant writes, then `done` with the saved messages. Streamed over
+   * the same HTTP request (httpBatchStreamLink), so nothing goes through NOTIFY.
+   */
+  sendStream: rateLimitedProcedure("ai")
+    .input(sendInputSchema)
+    .mutation(async function* ({ ctx, input }) {
+      const events: AgentStreamEvent[] = [];
+      let wake: (() => void) | null = null;
+      let finished = false;
+      let failure: unknown = null;
+      let result: unknown = null;
+      void agentService
+        .send(ctx.auth.userId, input, new Date(), (event) => {
+          events.push(event);
+          wake?.();
+        })
+        .then((r) => {
+          result = r;
+        })
+        .catch((error: unknown) => {
+          failure = error;
+        })
+        .finally(() => {
+          finished = true;
+          wake?.();
+        });
+      for (; ;) {
+        while (events.length > 0) yield events.shift()!;
+        if (finished) break;
+        await new Promise<void>((resolve) => {
+          wake = resolve;
+        });
+        wake = null;
+      }
+      if (failure) throw failure;
+      yield { type: "done" as const, ...sendOutputSchema.parse(result) };
+    }),
 
   /** Approve a preview (after the confirmation dialog): runs exactly what it shows. */
   approveAction: rateLimitedProcedure("send")

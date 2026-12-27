@@ -43,7 +43,8 @@ import {
 import { RecordingQueue, setJobQueue } from "@repo/services/utils/jobs";
 import { connectedAccountsTable, emailsTable } from "@repo/database/schema";
 import { composeService, gmailService } from "./services";
-import { createContextFromToken, serverRouter } from "./index";
+import { createContext, createContextFromToken, serverRouter } from "./index";
+import { MemoryHub, setRealtime } from "@repo/services/realtime";
 import { userService } from "./services";
 import { tRPCContext } from "./trpc";
 
@@ -880,6 +881,58 @@ describe("signed-in procedures", () => {
     expect(
       await systemDb.select().from(historyLogTable).where(eq(historyLogTable.userId, me.userId)),
     ).toHaveLength(3); // the change, its undo, the suggestion
+  });
+
+  it("phase 8: live events reach only their person; search, reconcile and streamed sends work", async () => {
+    const me = await seedUser("user_me");
+    const other = await seedUser("user_other");
+    const asMe = createCaller(createContextFromToken(signTestSessionToken({ sub: "user_me" })));
+    const hub = new MemoryHub();
+    setRealtime(hub);
+
+    const controller = new AbortController();
+    const stream = (
+      await (
+        asMe.realtime.events as unknown as (
+          input: undefined,
+          opts: { signal: AbortSignal },
+        ) => Promise<AsyncIterable<{ topic: string }>>
+      )(undefined, { signal: controller.signal })
+    )[Symbol.asyncIterator]();
+    const first = stream.next();
+    await new Promise((r) => setTimeout(r, 20));
+    await hub.publish(other.userId, "calendar");
+    await hub.publish(me.userId, "mail");
+    expect((await first).value).toEqual({ topic: "mail" });
+    controller.abort();
+    await stream.return?.();
+
+    // The context also accepts the token from connection params (EventSource can't send headers).
+    const viaParams = createCaller(
+      await createContext({
+        req: { headers: {} },
+        info: { connectionParams: { token: signTestSessionToken({ sub: "user_me" }) } },
+      }),
+    );
+    await expect(viaParams.auth.me()).resolves.toMatchObject({ user: { id: me.userId } });
+
+    setJobQueue(new RecordingQueue());
+    expect(await asMe.realtime.reconcile()).toEqual({ queued: true });
+    expect(await asMe.realtime.reconcile()).toEqual({ queued: false });
+
+    const found = await asMe.search.query({ text: "anything" });
+    expect(found).toMatchObject({ results: [] });
+    expect((await errorOf(asMe.search.query({}))).code).toBe("BAD_REQUEST");
+
+    // No AI set up: the stream still ends with the saved messages and a plain reason.
+    const events: { type: string }[] = [];
+    for await (const event of (await asMe.ai.sendStream({ text: "Hello" })) as AsyncIterable<{
+      type: string;
+    }>) {
+      events.push(event);
+    }
+    expect(events.at(-1)).toMatchObject({ type: "done" });
+    expect((events.at(-1) as unknown as { messages: unknown[] }).messages).toHaveLength(2);
   });
 
   it("user.syncTimeZone stores the browser zone and rejects nonsense", async () => {

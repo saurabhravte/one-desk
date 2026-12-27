@@ -18,6 +18,12 @@ export const tRPCContext = initTRPC
   .meta<OpenApiMeta>()
   .context<Context>()
   .create({
+    // Live updates (T8.3): a ping keeps proxies from closing a quiet stream; the browser
+    // reconnects (with a fresh token) when it hears nothing for a while.
+    sse: {
+      ping: { enabled: true, intervalMs: 15_000 },
+      client: { reconnectAfterInactivityMs: 40_000 },
+    },
     // Plain-language messages only; never stack traces or upstream text (RULES §4).
     errorFormatter({ shape, error }) {
       const { stack: _stack, ...data } = shape.data;
