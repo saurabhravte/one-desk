@@ -134,6 +134,7 @@ describe("row-level security", () => {
       "connected_accounts",
       "email_priority",
       "emails",
+      "embeddings",
       "feature_requests",
       "feature_votes",
       "history_log",

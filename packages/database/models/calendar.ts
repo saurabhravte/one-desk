@@ -1,4 +1,4 @@
-import { sql } from "drizzle-orm";
+import { sql, type SQL } from "drizzle-orm";
 import {
   boolean,
   check,
@@ -12,6 +12,7 @@ import {
   uuid,
 } from "drizzle-orm/pg-core";
 import { idColumn, timestamps } from "../columns";
+import { tsvector } from "./gmail";
 import { connectedAccountsTable } from "./integrations";
 import { usersTable } from "./user";
 
@@ -75,10 +76,16 @@ export const calendarEventsTable = pgTable(
     recurringEventId: text("recurring_event_id"),
     recurrence: jsonb("recurrence").$type<string[]>(),
     etag: text("etag"),
+    /** Words for search (T8.6–T8.8): title first, then place, then description. */
+    searchTsv: tsvector("search_tsv").generatedAlwaysAs(
+      (): SQL =>
+        sql`setweight(to_tsvector('simple', coalesce(title, '')), 'A') || setweight(to_tsvector('simple', coalesce(location, '')), 'B') || setweight(to_tsvector('simple', left(coalesce(description, ''), 8192)), 'C')`,
+    ),
     ...timestamps(),
   },
   (t) => [
     unique("calendar_events_user_external_key").on(t.userId, t.externalId),
+    index("calendar_events_search_idx").using("gin", t.searchTsv),
     index("calendar_events_user_start_idx").on(t.userId, t.startAt),
     check("calendar_events_end_after_start", sql`${t.endAt} >= ${t.startAt}`),
     check("calendar_events_title_len", sql`char_length(${t.title}) <= 1024`),

@@ -11,3 +11,4 @@ export * from "./models/calendar";
 export * from "./models/ai";
 export * from "./models/billing";
 export * from "./models/feature-requests";
+export * from "./models/search";

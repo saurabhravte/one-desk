@@ -19,7 +19,7 @@ import { connectedAccountsTable } from "./integrations";
 import { usersTable } from "./user";
 
 /** Postgres full-text vector (generated column below). */
-const tsvector = customType<{ data: string }>({
+export const tsvector = customType<{ data: string }>({
   dataType() {
     return "tsvector";
   },

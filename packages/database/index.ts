@@ -1,6 +1,6 @@
 import "dotenv/config";
 import { drizzle, type NodePgDatabase } from "drizzle-orm/node-postgres";
-import { Pool, type PoolConfig } from "pg";
+import { Client, Pool, type PoolConfig } from "pg";
 import { logger } from "@repo/logger";
 import { env } from "./env";
 import * as schema from "./schema";
@@ -62,6 +62,51 @@ export function closeDatabase(): Promise<void> {
     () => undefined,
   );
   return closing;
+}
+
+/**
+ * One dedicated `app_system` connection that LISTENs on a channel (realtime, D12).
+ * Reconnects with backoff when the connection drops; `close()` stops it.
+ */
+export function listen(
+  channel: string,
+  onMessage: (payload: string) => void,
+): { close: () => Promise<void> } {
+  if (!/^[a-z_]{1,63}$/.test(channel)) throw new Error("bad channel name");
+  let client: Client | null = null;
+  let closed = false;
+  let delay = 1_000;
+  const connect = async () => {
+    if (closed) return;
+    const next = new Client({ connectionString: env.DATABASE_SYSTEM_URL });
+    next.on("notification", (m) => {
+      if (m.channel === channel && m.payload) onMessage(m.payload);
+    });
+    next.on("error", () => {
+      logger.warn("Realtime listener lost its database connection; reconnecting");
+      void next.end().catch(() => undefined);
+      if (client === next) client = null;
+      setTimeout(() => void connect(), delay);
+      delay = Math.min(delay * 2, 30_000);
+    });
+    try {
+      await next.connect();
+      await next.query(`LISTEN ${channel}`);
+      client = next;
+      delay = 1_000;
+    } catch {
+      void next.end().catch(() => undefined);
+      setTimeout(() => void connect(), delay);
+      delay = Math.min(delay * 2, 30_000);
+    }
+  };
+  void connect();
+  return {
+    close: async () => {
+      closed = true;
+      await client?.end().catch(() => undefined);
+    },
+  };
 }
 
 export { schema };

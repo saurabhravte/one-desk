@@ -141,6 +141,20 @@
       "when": 1798259304239,
       "tag": "0019_phase7_security",
       "breakpoints": true
+    },
+    {
+      "idx": 20,
+      "version": "7",
+      "when": 1798290289934,
+      "tag": "0020_search",
+      "breakpoints": true
+    },
+    {
+      "idx": 21,
+      "version": "7",
+      "when": 1798290296212,
+      "tag": "0021_search_security",
+      "breakpoints": true
     }
   ]
 }
