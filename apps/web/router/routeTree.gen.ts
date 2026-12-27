@@ -15,7 +15,6 @@ import { Route as CalendarRouteImport } from "./routes/calendar";
 import { Route as ComposeRouteImport } from "./routes/compose";
 import { Route as DraftsRouteImport } from "./routes/drafts";
 import { Route as HistoryRouteImport } from "./routes/history";
-import { Route as HistroyRouteImport } from "./routes/histroy";
 import { Route as InboxRouteRouteImport } from "./routes/inbox/route";
 import { Route as RequestsRouteImport } from "./routes/requests";
 import { Route as SearchRouteImport } from "./routes/search";
@@ -63,11 +62,6 @@ const DraftsRoute = DraftsRouteImport.update({
 const HistoryRoute = HistoryRouteImport.update({
   id: "/history",
   path: "/history",
-  getParentRoute: () => rootRouteImport,
-} as any);
-const HistroyRoute = HistroyRouteImport.update({
-  id: "/histroy",
-  path: "/histroy",
   getParentRoute: () => rootRouteImport,
 } as any);
 const InboxRouteRoute = InboxRouteRouteImport.update({
@@ -169,7 +163,6 @@ export interface FileRoutesByFullPath {
   "/compose": typeof ComposeRoute;
   "/drafts": typeof DraftsRoute;
   "/history": typeof HistoryRoute;
-  "/histroy": typeof HistroyRoute;
   "/requests": typeof RequestsRoute;
   "/search": typeof SearchRoute;
   "/apps/docs": typeof AppsDocsRoute;
@@ -195,7 +188,6 @@ export interface FileRoutesByTo {
   "/compose": typeof ComposeRoute;
   "/drafts": typeof DraftsRoute;
   "/history": typeof HistoryRoute;
-  "/histroy": typeof HistroyRoute;
   "/requests": typeof RequestsRoute;
   "/search": typeof SearchRoute;
   "/apps/docs": typeof AppsDocsRoute;
@@ -223,7 +215,6 @@ export interface FileRoutesById {
   "/compose": typeof ComposeRoute;
   "/drafts": typeof DraftsRoute;
   "/history": typeof HistoryRoute;
-  "/histroy": typeof HistroyRoute;
   "/requests": typeof RequestsRoute;
   "/search": typeof SearchRoute;
   "/apps/docs": typeof AppsDocsRoute;
@@ -252,7 +243,6 @@ export interface FileRouteTypes {
     | "/compose"
     | "/drafts"
     | "/history"
-    | "/histroy"
     | "/requests"
     | "/search"
     | "/apps/docs"
@@ -278,7 +268,6 @@ export interface FileRouteTypes {
     | "/compose"
     | "/drafts"
     | "/history"
-    | "/histroy"
     | "/requests"
     | "/search"
     | "/apps/docs"
@@ -305,7 +294,6 @@ export interface FileRouteTypes {
     | "/compose"
     | "/drafts"
     | "/history"
-    | "/histroy"
     | "/requests"
     | "/search"
     | "/apps/docs"
@@ -333,7 +321,6 @@ export interface RootRouteChildren {
   ComposeRoute: typeof ComposeRoute;
   DraftsRoute: typeof DraftsRoute;
   HistoryRoute: typeof HistoryRoute;
-  HistroyRoute: typeof HistroyRoute;
   RequestsRoute: typeof RequestsRoute;
   SearchRoute: typeof SearchRoute;
   AppsDocsRoute: typeof AppsDocsRoute;
@@ -393,13 +380,6 @@ declare module "@tanstack/react-router" {
       path: "/history";
       fullPath: "/history";
       preLoaderRoute: typeof HistoryRouteImport;
-      parentRoute: typeof rootRouteImport;
-    };
-    "/histroy": {
-      id: "/histroy";
-      path: "/histroy";
-      fullPath: "/histroy";
-      preLoaderRoute: typeof HistroyRouteImport;
       parentRoute: typeof rootRouteImport;
     };
     "/inbox": {
@@ -553,7 +533,6 @@ const rootRouteChildren: RootRouteChildren = {
   ComposeRoute: ComposeRoute,
   DraftsRoute: DraftsRoute,
   HistoryRoute: HistoryRoute,
-  HistroyRoute: HistroyRoute,
   RequestsRoute: RequestsRoute,
   SearchRoute: SearchRoute,
   AppsDocsRoute: AppsDocsRoute,
