@@ -143,7 +143,7 @@ function ActivityChart() {
       ) : (
         <>
           <ChartContainer config={chartConfig} className="aspect-auto h-56 w-full" aria-hidden>
-            <BarChart data={data} margin={{ left: -20, right: 4 }}>
+            <BarChart accessibilityLayer={false} data={data} margin={{ left: -20, right: 4 }}>
               <CartesianGrid vertical={false} />
               <XAxis dataKey="label" tickLine={false} axisLine={false} minTickGap={16} />
               <YAxis allowDecimals={false} tickLine={false} axisLine={false} width={40} />
@@ -168,31 +168,33 @@ function ActivityChart() {
             ))}
           </ul>
           {/* The same numbers for screen readers (DESIGN §8: every chart has a text form). */}
-          <table className="sr-only">
-            <caption>Actions per day</caption>
-            <thead>
-              <tr>
-                <th scope="col">Day</th>
-                {CATEGORIES.map((c) => (
-                  <th key={c.id} scope="col">
-                    {c.label}
-                  </th>
-                ))}
-              </tr>
-            </thead>
-            <tbody>
-              {(stats.data?.days ?? [])
-                .filter((d) => CATEGORIES.some((c) => d[c.id] > 0))
-                .map((d) => (
-                  <tr key={d.date}>
-                    <th scope="row">{d.date}</th>
-                    {CATEGORIES.map((c) => (
-                      <td key={c.id}>{d[c.id]}</td>
-                    ))}
-                  </tr>
-                ))}
-            </tbody>
-          </table>
+          <div className="sr-only">
+            <table>
+              <caption>Actions per day</caption>
+              <thead>
+                <tr>
+                  <th scope="col">Day</th>
+                  {CATEGORIES.map((c) => (
+                    <th key={c.id} scope="col">
+                      {c.label}
+                    </th>
+                  ))}
+                </tr>
+              </thead>
+              <tbody>
+                {(stats.data?.days ?? [])
+                  .filter((d) => CATEGORIES.some((c) => d[c.id] > 0))
+                  .map((d) => (
+                    <tr key={d.date}>
+                      <th scope="row">{d.date}</th>
+                      {CATEGORIES.map((c) => (
+                        <td key={c.id}>{d[c.id]}</td>
+                      ))}
+                    </tr>
+                  ))}
+              </tbody>
+            </table>
+          </div>
         </>
       )}
     </section>
@@ -367,7 +369,7 @@ function Entry({ item }: { item: HistoryItem }) {
       <div className="flex flex-wrap items-center gap-3">
         <Icon aria-hidden className="text-muted-foreground shrink-0" />
         <div className="min-w-0 flex-1">
-          <p className={cn("text-label wrap-break-word", item.undoneAt && "line-through opacity-70")}>
+          <p className={cn("text-label break-words", item.undoneAt && "line-through opacity-70")}>
             {item.summary}
           </p>
           <p className="text-meta text-muted-foreground flex flex-wrap items-center gap-2">

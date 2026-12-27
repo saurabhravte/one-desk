@@ -2,8 +2,6 @@
 
 import { useAuth } from "@clerk/nextjs";
 import { QueryClientProvider } from "@tanstack/react-query";
-import { IconoirProvider } from "iconoir-react";
-import { ThemeProvider as NextThemesProvider } from "next-themes";
 import React, { useLayoutEffect, useState } from "react";
 import { Toaster } from "~/components/ui/toaster";
 
@@ -14,9 +12,6 @@ import { authRetryLink } from "~/trpc/auth-link";
 import { TRPCProvider } from "~/trpc/client";
 import { createAppLinks } from "~/trpc/create-client";
 import { createSessionBridge } from "~/trpc/session-bridge";
-
-/** One stroke width everywhere; icons scale with text unless a size class is set (DESIGN §4). */
-const ICON_DEFAULTS = { strokeWidth: 1.6, width: "1.25em", height: "1.25em" } as const;
 
 /** The path to come back to after signing in again. */
 function currentPath(): string {
@@ -46,19 +41,10 @@ export const GlobalProviders: React.FC<{ children: React.ReactNode }> = ({ child
 
   return (
     <QueryClientProvider client={queryClient}>
-      <NextThemesProvider
-        attribute="class"
-        defaultTheme="system"
-        enableSystem
-        disableTransitionOnChange
-      >
-        <TRPCProvider trpcClient={trpcClient} queryClient={queryClient}>
-          <IconoirProvider iconProps={ICON_DEFAULTS}>
-            {children}
-            <Toaster />
-          </IconoirProvider>
-        </TRPCProvider>
-      </NextThemesProvider>
+      <TRPCProvider trpcClient={trpcClient} queryClient={queryClient}>
+        {children}
+        <Toaster />
+      </TRPCProvider>
     </QueryClientProvider>
   );
 };
