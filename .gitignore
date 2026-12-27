@@ -28,6 +28,7 @@ Thumbs.db
 # Editors
 .vscode/*
 !.vscode/extensions.json
+!.vscode/settings.json
 .idea/
 
 # Test output
