@@ -33,6 +33,12 @@ describe("History", () => {
       }),
     ];
     const user = userEvent.setup();
+    const logged: string[] = [];
+    const spy = vi.spyOn(console, "error").mockImplementation((...args: unknown[]) => {
+      logged.push(
+        args.map((a) => (a instanceof Error ? (a.stack ?? a.message) : String(a))).join(" "),
+      );
+    });
     await renderApp("/app/history");
     // On failure, say what the page showed instead (the DOM dump is cut off before it).
     // The separator is matched loosely, in case an editor re-encoded "·".
@@ -40,11 +46,18 @@ describe("History", () => {
       const main = document.querySelector("main") ?? document.body;
       const lines = [...main.querySelectorAll("p")].map((p) => p.textContent?.trim() ?? "");
       if (!lines.some((line) => /^You did 4 .{1,3} the assistant did 2$/.test(line))) {
+        const card = document.querySelector("section[aria-labelledby]");
         throw new Error(
-          `The History page never showed its activity line. It said: ${(main.textContent ?? "").slice(0, 1500)}`,
+          [
+            "The History page never showed its activity line.",
+            `Activity card: ${card ? (card.querySelector('[data-slot="skeleton"], .animate-pulse') ? "still loading" : "loaded") : "missing"}`,
+            `It said: ${(main.textContent ?? "").slice(0, 1500)}`,
+            `Errors logged: ${logged.length ? logged.join("\n---\n").slice(0, 3000) : "none"}`,
+          ].join("\n"),
         );
       }
     });
+    spy.mockRestore();
     const table = screen.getByRole("table", { name: "Actions per day" });
     expect(within(table).getByRole("rowheader", { name: "2026-12-25" })).toBeTruthy();
 
