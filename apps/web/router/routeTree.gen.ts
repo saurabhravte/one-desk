@@ -521,7 +521,9 @@ const InboxRouteRouteChildren: InboxRouteRouteChildren = {
   InboxIndexRoute: InboxIndexRoute,
 };
 
-const InboxRouteRouteWithChildren = InboxRouteRoute._addFileChildren(InboxRouteRouteChildren);
+const InboxRouteRouteWithChildren = InboxRouteRoute._addFileChildren(
+  InboxRouteRouteChildren,
+);
 
 const rootRouteChildren: RootRouteChildren = {
   IndexRoute: IndexRoute,
