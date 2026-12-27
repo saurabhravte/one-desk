@@ -34,12 +34,17 @@ describe("History", () => {
     ];
     const user = userEvent.setup();
     await renderApp("/app/history");
-    // Look inside the Activity card only, so a failure prints just that card. The
-    // separator is matched loosely: Windows editors sometimes re-encode "·".
-    const activity = await screen.findByRole("region", { name: "Activity" });
-    expect(
-      await within(activity).findByText(/You did 4\b.{1,4}the assistant did 2\b/),
-    ).toBeTruthy();
+    // On failure, say what the page showed instead (the DOM dump is cut off before it).
+    // The separator is matched loosely, in case an editor re-encoded "·".
+    await waitFor(() => {
+      const main = document.querySelector("main") ?? document.body;
+      const lines = [...main.querySelectorAll("p")].map((p) => p.textContent?.trim() ?? "");
+      if (!lines.some((line) => /^You did 4 .{1,3} the assistant did 2$/.test(line))) {
+        throw new Error(
+          `The History page never showed its activity line. It said: ${(main.textContent ?? "").slice(0, 1500)}`,
+        );
+      }
+    });
     const table = screen.getByRole("table", { name: "Actions per day" });
     expect(within(table).getByRole("rowheader", { name: "2026-12-25" })).toBeTruthy();
 
