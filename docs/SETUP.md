@@ -46,9 +46,9 @@ git push -u origin main
 
 From now on every change is a small Conventional Commit on `main` (`feat(gmail): …`, `fix(auth): …`, `docs: …`). No feature branches.
 
-## 3. Copy the favicon from your original starter
+## 3. Favicon and fonts
 
-`apps/web/app/favicon.ico` was not in the shared dump. Copy it from your original starter (optional: the app builds without it) and commit it: `git add apps/web/app/favicon.ico && git commit -m "chore(web): restore favicon"`. The fonts are no longer needed: Manrope ships in `apps/web/app/fonts/` (T1.6).
+Nothing to do: the icon is `apps/web/app/icon.svg` (Phase 9) and Manrope ships in `apps/web/app/fonts/` (T1.6).
 
 ## 4. Install dependencies
 
@@ -221,3 +221,14 @@ git add -p && git commit -m "feat(<module>): …" && git push
 ```
 
 After every task: update `TRACKER.md` and `MEMORY.md` (RULES §0).
+
+## 9. Browser tests (E2E) and screenshots
+
+The Playwright tests run in Chrome against a production build of the web app.
+
+1. Once: `pnpm --filter web exec playwright install chromium` (or set `E2E_CHROME_PATH` in `.env` to your installed Chrome, e.g. `C:\Program Files\Google\Chrome\Application\chrome.exe`).
+2. `pnpm --filter web build`, then `pnpm e2e`. It starts the site on port 3100 (or uses one already running there). The 13 public tests always run: content, keyboard, theme, reduced motion, accessibility with colour contrast, phone widths, security headers, no secrets in the JavaScript.
+3. Signed-in flows: in Clerk → Users, create a test user with a password (not your real account). Add `E2E_CLERK_USER_EMAIL=` and `E2E_CLERK_USER_PASSWORD=` to `.env`, start the API (`pnpm dev` in another terminal, Google connected for that user), and run `pnpm e2e` again. Add `E2E_ASSISTANT=1` to also spend one assistant reply.
+4. Screenshots: `pnpm e2e:screenshots` saves the app and public pages, light and dark, to `docs/screenshots/`. They show the test user's real mail: look before you share or commit them.
+
+If a test fails, `test-results/` (git-ignored) has a trace: `pnpm --filter web exec playwright show-trace <path>/trace.zip`.

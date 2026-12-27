@@ -1,136 +1,70 @@
-# Turborepo starter
+# OneDesk
 
-This Turborepo starter is maintained by the Turborepo core team.
+A single desk for all your work tools: Gmail, Google Calendar, Drive, Docs, Sheets,
+Slides, Meet, Slack, GitHub and Jira in one place, with an assistant that asks before it
+acts.
 
-## Using this example
+- **Inbox** sorted by importance, with search by words, by meaning and through Gmail.
+- **Calendar** in one week or month view, live as things change.
+- **Assistant** in plain words: every email and change is shown as a preview first, and
+  History can undo it afterwards. Bring your own OpenAI, Gemini or Claude key, or use Pro.
+- **Apps hub** for Drive, Docs, Sheets, Meet, Slack, GitHub and Jira.
+- **Plans**: Free and Pro (Razorpay).
 
-Run the following command:
+## How it's built
 
-```sh
-npx create-turbo@latest
+| Part | What | Where |
+|---|---|---|
+| Web | Next.js 16 (public pages, sign-in) + a TanStack Router app under `/app` | `apps/web` |
+| API | Express 5 + tRPC 11 (also REST via OpenAPI), pg-boss jobs | `apps/api` |
+| Logic | Feature services (mail, calendar, AI, search, billing, …) | `packages/services` |
+| API surface | tRPC routers and the client types | `packages/trpc` |
+| Data | Drizzle + Postgres 16 + pgvector, row-level security for every user table | `packages/database` |
+| Sign-in | Clerk (JWT verified on every request) | |
+| Google and other apps | Corsair | |
+
+Everything runs as one Turborepo with pnpm. The API takes bearer tokens only, so a
+mobile app can use the same tRPC client or the REST API (ARCHITECTURE §17).
+
+## Start here
+
+Follow **[docs/SETUP.md](docs/SETUP.md)**: tools, accounts and keys, the `.env` file and
+the first run, step by step. The short version, once `.env` is filled in:
+
+```bash
+pnpm install
+docker compose up -d --wait postgresdb
+pnpm db:migrate
+pnpm dev            # web on :3000, API on :8000
 ```
 
-## What's inside?
+## Everyday commands
 
-This Turborepo includes the following packages/apps:
+| Command | Does |
+|---|---|
+| `pnpm dev` | Web and API with live reload |
+| `pnpm check-types` · `pnpm lint` · `pnpm format:check` | Types, lint, formatting |
+| `pnpm test` | Unit and integration tests (needs Postgres); add `-- --continue` on slower machines |
+| `pnpm db:generate` / `pnpm db:migrate` / `pnpm db:check` | Migrations: create, apply, check for drift |
+| `pnpm --filter web build` then `pnpm e2e` | Browser tests in Chrome (public pages; signed-in flows with a Clerk test user) |
+| `pnpm e2e:screenshots` | Real screenshots, light and dark, into `docs/screenshots/` |
+| `pnpm bench:search` | Search speed on 50,000 emails |
+| `pnpm auth:check` | Checks the Clerk settings the API relies on |
 
-### Apps and Packages
+## Documents
 
-- `docs`: a [Next.js](https://nextjs.org/) app
-- `web`: another [Next.js](https://nextjs.org/) app
-- `@repo/ui`: a stub React component library shared by both `web` and `docs` applications
-- `@repo/eslint-config`: `eslint` configurations (includes `eslint-config-next` and `eslint-config-prettier`)
-- `@repo/typescript-config`: `tsconfig.json`s used throughout the monorepo
+| File | For |
+|---|---|
+| [docs/PRD.md](docs/PRD.md) | What OneDesk does and why |
+| [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) | How it fits together: layers, data, flows |
+| [docs/SECURITY.md](docs/SECURITY.md) | Threat model, checks and the security review |
+| [docs/DESIGN.md](docs/DESIGN.md) | Design system, pages and states |
+| [docs/SETUP.md](docs/SETUP.md) | Setting up and running it |
+| [TRACKER.md](TRACKER.md) | Every task, phase by phase, and what's still open |
+| [MEMORY.md](MEMORY.md) | Decisions, gotchas and history |
 
-Each package/app is 100% [TypeScript](https://www.typescriptlang.org/).
+## Contributing
 
-### Utilities
-
-This Turborepo has some additional tools already setup for you:
-
-- [TypeScript](https://www.typescriptlang.org/) for static type checking
-- [ESLint](https://eslint.org/) for code linting
-- [Prettier](https://prettier.io) for code formatting
-
-### Build
-
-To build all apps and packages, run the following command:
-
-```
-cd my-turborepo
-
-# With [global `turbo`](https://turborepo.com/docs/getting-started/installation#global-installation) installed (recommended)
-turbo build
-
-# Without [global `turbo`](https://turborepo.com/docs/getting-started/installation#global-installation), use your package manager
-npx turbo build
-yarn dlx turbo build
-pnpm exec turbo build
-```
-
-You can build a specific package by using a [filter](https://turborepo.com/docs/crafting-your-repository/running-tasks#using-filters):
-
-```
-# With [global `turbo`](https://turborepo.com/docs/getting-started/installation#global-installation) installed (recommended)
-turbo build --filter=docs
-
-# Without [global `turbo`](https://turborepo.com/docs/getting-started/installation#global-installation), use your package manager
-npx turbo build --filter=docs
-yarn exec turbo build --filter=docs
-pnpm exec turbo build --filter=docs
-```
-
-### Develop
-
-To develop all apps and packages, run the following command:
-
-```
-cd my-turborepo
-
-# With [global `turbo`](https://turborepo.com/docs/getting-started/installation#global-installation) installed (recommended)
-turbo dev
-
-# Without [global `turbo`](https://turborepo.com/docs/getting-started/installation#global-installation), use your package manager
-npx turbo dev
-yarn exec turbo dev
-pnpm exec turbo dev
-```
-
-You can develop a specific package by using a [filter](https://turborepo.com/docs/crafting-your-repository/running-tasks#using-filters):
-
-```
-# With [global `turbo`](https://turborepo.com/docs/getting-started/installation#global-installation) installed (recommended)
-turbo dev --filter=web
-
-# Without [global `turbo`](https://turborepo.com/docs/getting-started/installation#global-installation), use your package manager
-npx turbo dev --filter=web
-yarn exec turbo dev --filter=web
-pnpm exec turbo dev --filter=web
-```
-
-### Remote Caching
-
-> [!TIP]
-> Vercel Remote Cache is free for all plans. Get started today at [vercel.com](https://vercel.com/signup?/signup?utm_source=remote-cache-sdk&utm_campaign=free_remote_cache).
-
-Turborepo can use a technique known as [Remote Caching](https://turborepo.com/docs/core-concepts/remote-caching) to share cache artifacts across machines, enabling you to share build caches with your team and CI/CD pipelines.
-
-By default, Turborepo will cache locally. To enable Remote Caching you will need an account with Vercel. If you don't have an account you can [create one](https://vercel.com/signup?utm_source=turborepo-examples), then enter the following commands:
-
-```
-cd my-turborepo
-
-# With [global `turbo`](https://turborepo.com/docs/getting-started/installation#global-installation) installed (recommended)
-turbo login
-
-# Without [global `turbo`](https://turborepo.com/docs/getting-started/installation#global-installation), use your package manager
-npx turbo login
-yarn exec turbo login
-pnpm exec turbo login
-```
-
-This will authenticate the Turborepo CLI with your [Vercel account](https://vercel.com/docs/concepts/personal-accounts/overview).
-
-Next, you can link your Turborepo to your Remote Cache by running the following command from the root of your Turborepo:
-
-```
-# With [global `turbo`](https://turborepo.com/docs/getting-started/installation#global-installation) installed (recommended)
-turbo link
-
-# Without [global `turbo`](https://turborepo.com/docs/getting-started/installation#global-installation), use your package manager
-npx turbo link
-yarn exec turbo link
-pnpm exec turbo link
-```
-
-## Useful Links
-
-Learn more about the power of Turborepo:
-
-- [Tasks](https://turborepo.com/docs/crafting-your-repository/running-tasks)
-- [Caching](https://turborepo.com/docs/crafting-your-repository/caching)
-- [Remote Caching](https://turborepo.com/docs/core-concepts/remote-caching)
-- [Filtering](https://turborepo.com/docs/crafting-your-repository/running-tasks#using-filters)
-- [Configuration Options](https://turborepo.com/docs/reference/configuration)
-- [CLI Usage](https://turborepo.com/docs/reference/command-line-reference)
-
+Work happens on `main` in small Conventional Commits. Read `RULES.md` before changing
+code; security rules (no secrets in logs, no client-supplied user ids, every webhook and
+token verified, nothing sent without the person's say-so) are not optional.

@@ -69,6 +69,7 @@
 - Corsair Hub delivery route and webhooks are not browser-called; CORS not enabled on them.
 - `helmet()` with: strict CSP for API JSON responses (`default-src 'none'`), except the Scalar docs route (relaxed CSP). **[DECIDED]** `/docs` and `/openapi.json` are served only when `SCALAR_DOCS_ENABLED=true` (default `true` in development, `false` in production). In production, if enabled, they require an admin Clerk session (`role='admin'`), because the OpenAPI document maps the whole attack surface: `Authorization: Bearer <token>` or `/docs?access_token=<token>` (the access log records paths only; Clerk tokens live 60 s). Non-admins and anonymous callers get 404. The guarded page embeds the OpenAPI document, so it needs no second authenticated fetch. `Strict-Transport-Security` (prod), `X-Content-Type-Options`, `Referrer-Policy: no-referrer`, `Cross-Origin-Resource-Policy: same-site`.
 - Web (Next.js `headers()`): CSP allowing Clerk domains, `frame-ancestors 'none'`, HSTS, `Permissions-Policy`.
+  **As built (Phase 9, D114):** `apps/web/lib/security-headers.js`, applied to every path in `next.config.js`: CSP `default-src 'self'`; scripts from us, the Clerk Frontend API host (decoded from the publishable key), Cloudflare's bot check and Razorpay Checkout, with `'unsafe-inline'` (Next's inline bootstrap) and `'unsafe-eval'` in development only; `connect-src` us, the API origin, Clerk, Razorpay; `img-src` us, `data:`, `blob:`, `img.clerk.com` (mail bodies are plain text, so no remote images); `frame-src` Cloudflare and Razorpay; `object-src 'none'`, `base-uri 'self'`, `form-action 'self'`, `frame-ancestors 'none'`, `upgrade-insecure-requests` (production). Also `X-Frame-Options: DENY`, `X-Content-Type-Options: nosniff`, `Referrer-Policy: strict-origin-when-cross-origin`, `Permissions-Policy` (camera, microphone, geolocation, USB off; payment self), `Cross-Origin-Opener-Policy: same-origin-allow-popups` (Razorpay and Google pop-ups), HSTS two years in production; `poweredByHeader: false`. Tests: `lib/security-headers.test.ts` and E2E.
 - `express.json({ limit: '1mb' })`; raw body only on `/webhooks/clerk` and `/webhooks/razorpay`.
 - `app.disable('x-powered-by')`; `trust proxy` set correctly for rate limiting behind a proxy.
 
@@ -188,12 +189,37 @@ Sign-in/sign-up brute force is handled by Clerk (lockout); our forms surface Cle
 | SSE subscription rejects invalid/expired tokens and only delivers the caller's events | `packages/trpc` |
 | Free user without a key cannot consume the app OpenAI key; daily limits enforced | `packages/services/ai`, `billing` |
 | No route uses `publicProcedure` except health; no input schema contains `userId` | `packages/trpc` |
+| Browser bundle: no client file reads a non-`NEXT_PUBLIC_` variable; built JS holds no secret values, Clerk secret keys or database URLs | `apps/web/lib/client-env.test.ts`, `apps/web/e2e/public.spec.ts` |
+| Web pages send CSP, frame-ancestors, HSTS, nosniff | `apps/web/lib/security-headers.test.ts`, `apps/web/e2e/public.spec.ts` |
+| Every procedure is on REST with an output schema, except the three listed in ARCHITECTURE §17 | `packages/trpc` |
 
 ## 13. Mobile-readiness checks (Phase 9 review, ARCHITECTURE §17)
 
-- [ ] No client-imported module (`packages/services/*/model.ts`, `@repo/trpc/client`) uses `next/*`, `react-dom`, DOM globals or Node-only APIs.
-- [ ] API accepts Bearer tokens only; no cookie auth.
-- [ ] Every procedure has `.meta({ openapi })` and a zod `.output()`; REST surface documented.
-- [ ] `returnTo` allowlist covers `WEB_URL` and `MOBILE_DEEP_LINK_SCHEME`; no hard-coded web URLs in services.
-- [ ] Realtime works through SSE with token-in-connection-params.
-- [ ] Plan gating, follow-up limits, confirmation tokens and usage caps enforced server-side.
+- [x] No client-imported module (`packages/services/*/model.ts`, `@repo/trpc/client`) uses `next/*`, `react-dom`, DOM globals or Node-only APIs. (Checked by search, T9.8.)
+- [x] API accepts Bearer tokens only; no cookie auth. (The live stream takes the same token in `connectionParams`.)
+- [x] Every procedure has `.meta({ openapi })` and a zod `.output()`; REST surface documented. **Except** `ai.sendStream`, `realtime.events`, `search.query`, each for a stated reason, locked by a test; REST for search tracked in TRACKER.
+- [x] `returnTo` allowlist covers `WEB_URL` and `MOBILE_DEEP_LINK_SCHEME`; no hard-coded web URLs in services (`utils/return-to.ts`).
+- [x] Realtime works through SSE with token-in-connection-params (bad, expired and oversized tokens refused: router test).
+- [x] Plan gating, follow-up limits, confirmation tokens and usage caps enforced server-side (services + DB CHECKs, tests in §12).
+
+## 14. Security review (Phase 9, 2026-12-27)
+
+Every section above was checked against the code and the tests.
+
+| Area | Result |
+|---|---|
+| §2 JWT verification | Pass. Missing, malformed, expired, not-yet-valid, wrong `azp`/`iss`, forged, `alg: none` and template tokens are refused (auth, trpc and API tests) |
+| §3 Lifetimes | Pass. 60 s Clerk tokens; the live stream ends at the token's expiry |
+| §4 Secrets | Pass. Logger redaction tests; request log without query strings; no secrets in the browser bundle (new tests) |
+| §5 Stored AI keys | Pass. AES-256-GCM with AAD per user, provider and key version; wrong AAD / tampered tag / rotation tested |
+| §6 CORS and headers | **Fixed.** The API was done; the web app sent no security headers. Now D114, tested |
+| §7 Rate limits | Pass. Per-person limits incl. `search` and assistant; IP limits on webhooks |
+| §8–8a Webhooks, Razorpay | Pass. Clerk (signature, timestamp, replay), Razorpay (signature, replay, plan only from the webhook), Corsair (unknown tenant, repeats) |
+| §8b Live stream | **Test added** for forged, expired and oversized tokens |
+| §8c Search and embeddings | Pass. RLS on `embeddings`; operators can't be injected into Gmail queries |
+| §9 AI agent | Pass. Writes need an approved preview; follow-up cap in code and DB |
+| §10–11 Isolation, database | Pass. RLS on every user table (coverage test), cross-user matrix |
+| §12 Required tests | All present (table above, with the three Phase 9 additions) |
+| §13 Mobile readiness | All boxes ticked; three procedures off REST on purpose |
+
+Open items (TRACKER "Blocked / to verify"): REST for search; push with your own Google app (`byo`); signed-in E2E needs a Clerk test user. Scripts on web pages keep `'unsafe-inline'` (D114); moving to nonces would make every page dynamic, so it stays until there is a reason.
