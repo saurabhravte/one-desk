@@ -14,7 +14,7 @@ import {
 import { logger } from "@repo/logger";
 import { deleteClerkUser, getClerkUser, type ClerkUserProfile } from "../clients/clerk";
 import { withSystemTx, withUserTx } from "../utils/db-context";
-import { isValidTimeZone } from "../utils/dates";
+import { canonicalTimeZone, isValidTimeZone } from "../utils/dates";
 import { ConflictError, NotFoundError, ValidationError } from "../utils/errors";
 import type { SyncTimeZoneOutput, UserProfile } from "./model";
 
@@ -152,8 +152,9 @@ class UserService {
    * person is (ARCHITECTURE §17: server-authoritative once stored). Writes only when it
    * differs. Phase 7 adds a manual choice in Settings, which turns this off (T7.5).
    */
-  async syncTimeZone(userId: string, timeZone: string): Promise<SyncTimeZoneOutput> {
-    if (!isValidTimeZone(timeZone)) throw new ValidationError(`invalid time zone: ${timeZone}`);
+  async syncTimeZone(userId: string, reported: string): Promise<SyncTimeZoneOutput> {
+    if (!isValidTimeZone(reported)) throw new ValidationError(`invalid time zone: ${reported}`);
+    const timeZone = canonicalTimeZone(reported);
     const updated = await withUserTx(userId, (tx) =>
       tx
         .update(userSettingsTable)

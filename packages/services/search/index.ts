@@ -31,6 +31,7 @@ import { logger } from "@repo/logger";
 import { getCorsair, type CorsairGateway } from "../clients/corsair";
 import { parseMessage } from "../gmail/parse";
 import { withUserTx } from "../utils/db-context";
+import { canonicalTimeZone } from "../utils/dates";
 import type EmbeddingsService from "./embeddings";
 import { toVectorLiteral } from "./embeddings";
 import type { SearchInput, SearchOutput, SearchResult } from "./model";
@@ -180,7 +181,8 @@ class SearchService {
       .select({ zone: userSettingsTable.timezone })
       .from(userSettingsTable)
       .where(eq(userSettingsTable.userId, userId));
-    return s?.zone ?? "UTC";
+    // Stored rows may still hold an old name that Postgres no longer knows.
+    return canonicalTimeZone(s?.zone ?? "UTC");
   }
 
   private async byWords(

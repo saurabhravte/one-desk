@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
+  canonicalTimeZone,
   greetingPeriod,
   isValidTimeZone,
   localDateKey,
@@ -82,5 +83,21 @@ describe("time zones", () => {
       "evening",
       "night",
     ]);
+  });
+});
+
+describe("canonicalTimeZone", () => {
+  it("swaps old names browsers report for current ones, and leaves the rest alone", () => {
+    expect(canonicalTimeZone("Asia/Calcutta")).toBe("Asia/Kolkata");
+    expect(canonicalTimeZone("Europe/Kiev")).toBe("Europe/Kyiv");
+    expect(canonicalTimeZone("Asia/Saigon")).toBe("Asia/Ho_Chi_Minh");
+    expect(canonicalTimeZone("Asia/Kolkata")).toBe("Asia/Kolkata");
+    expect(canonicalTimeZone("UTC")).toBe("UTC");
+  });
+
+  it("maps only to names the runtime knows", () => {
+    for (const old of ["Asia/Calcutta", "Asia/Katmandu", "America/Buenos_Aires", "Pacific/Truk"]) {
+      expect(isValidTimeZone(canonicalTimeZone(old))).toBe(true);
+    }
   });
 });

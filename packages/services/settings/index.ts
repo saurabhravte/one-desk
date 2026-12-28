@@ -7,6 +7,7 @@ import { eq } from "@repo/database";
 import { userSettingsTable } from "@repo/database/schema";
 import type HistoryService from "../history";
 import { withUserTx } from "../utils/db-context";
+import { canonicalTimeZone } from "../utils/dates";
 import { NotFoundError } from "../utils/errors";
 import { SETTING_NAMES, settingsUpdateSchema, type Settings, type SettingsUpdate } from "./model";
 
@@ -72,7 +73,9 @@ class SettingsService {
             ? { defaultCalendarView: change.defaultCalendarView }
             : {}),
           ...(change.weekStartsOn !== undefined ? { weekStartsOn: change.weekStartsOn } : {}),
-          ...(change.timeZone !== undefined ? { timezone: change.timeZone } : {}),
+          ...(change.timeZone !== undefined
+            ? { timezone: canonicalTimeZone(change.timeZone) }
+            : {}),
           ...(change.timeZoneAuto !== undefined ? { timezoneAuto: change.timeZoneAuto } : {}),
           ...(change.undoSendSeconds !== undefined
             ? { undoSendSeconds: change.undoSendSeconds }

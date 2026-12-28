@@ -35,6 +35,7 @@ import { withUserTx } from "../utils/db-context";
 import {
   addDays,
   dateRange,
+  canonicalTimeZone,
   greetingPeriod,
   localDateKey,
   localDayRange,
@@ -117,7 +118,8 @@ export default class DashboardService {
         .limit(1);
       if (!person) throw new NotFoundError("user");
 
-      const timeZone = person.timeZone ?? "UTC";
+      // Stored rows may still hold an old name that Postgres no longer knows.
+      const timeZone = canonicalTimeZone(person.timeZone ?? "UTC");
       const localDate = localDateKey(now, timeZone);
       const lastSeenAt = person.lastSeenAt ?? null;
       const weekStartsOn = person.weekStartsOn ?? 1;

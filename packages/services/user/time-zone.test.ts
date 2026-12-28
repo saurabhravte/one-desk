@@ -43,6 +43,26 @@ describe("UserService.syncTimeZone", () => {
     });
   });
 
+  it("stores an old zone name under its current name, which every Postgres knows", async () => {
+    const { userId } = await users.upsertFromClerkProfile({
+      clerkId: "user_tz_legacy",
+      email: "tz-legacy@example.test",
+      firstName: null,
+      lastName: null,
+      imageUrl: null,
+    });
+    // Chrome on Windows reports India as "Asia/Calcutta".
+    expect(await users.syncTimeZone(userId, "Asia/Calcutta")).toEqual({
+      timeZone: "Asia/Kolkata",
+      changed: true,
+    });
+    expect(await zoneOf(userId)).toBe("Asia/Kolkata");
+    expect(await users.syncTimeZone(userId, "Asia/Calcutta")).toEqual({
+      timeZone: "Asia/Kolkata",
+      changed: false,
+    });
+  });
+
   it("refuses names that aren't time zones", async () => {
     await expect(
       users.syncTimeZone("00000000-0000-4000-8000-000000000000", "Mars/Olympus"),

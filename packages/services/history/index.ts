@@ -7,7 +7,7 @@
  */
 import { and, desc, eq, gte, inArray, lt, or, sql, type SQL, type Tx } from "@repo/database";
 import { historyLogTable, userSettingsTable } from "@repo/database/schema";
-import { addDays, dateRange, localDateKey } from "../utils/dates";
+import { addDays, canonicalTimeZone, dateRange, localDateKey } from "../utils/dates";
 import { withUserTx } from "../utils/db-context";
 import { decodeCursor, toPage, type Page } from "../utils/pagination";
 import { redact } from "../utils/redact";
@@ -118,7 +118,8 @@ class HistoryService {
       .select({ timeZone: userSettingsTable.timezone })
       .from(userSettingsTable)
       .where(eq(userSettingsTable.userId, userId));
-    return settings?.timeZone ?? "UTC";
+    // Stored rows may still hold an old name that Postgres no longer knows.
+    return canonicalTimeZone(settings?.timeZone ?? "UTC");
   }
 
   /** Newest first, filtered by kind, who did it and local dates; cursor-paged. */

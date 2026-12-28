@@ -3,6 +3,39 @@
  * `user_settings.timezone` (ARCHITECTURE §17).
  */
 
+/**
+ * Old names that browsers still report (they follow Unicode CLDR, which keeps the first
+ * name a zone had) mapped to the current IANA name. Newer tzdata packages, such as
+ * Debian's since 2024 (used by the pgvector/pgvector:pg17 image), leave the old names
+ * out, and Postgres then rejects them: `time zone "Asia/Calcutta" not recognized`.
+ */
+const LEGACY_TIME_ZONES: Readonly<Record<string, string>> = {
+  "Africa/Asmera": "Africa/Asmara",
+  "America/Buenos_Aires": "America/Argentina/Buenos_Aires",
+  "America/Catamarca": "America/Argentina/Catamarca",
+  "America/Coral_Harbour": "America/Atikokan",
+  "America/Cordoba": "America/Argentina/Cordoba",
+  "America/Godthab": "America/Nuuk",
+  "America/Indianapolis": "America/Indiana/Indianapolis",
+  "America/Jujuy": "America/Argentina/Jujuy",
+  "America/Louisville": "America/Kentucky/Louisville",
+  "America/Mendoza": "America/Argentina/Mendoza",
+  "Asia/Calcutta": "Asia/Kolkata",
+  "Asia/Katmandu": "Asia/Kathmandu",
+  "Asia/Rangoon": "Asia/Yangon",
+  "Asia/Saigon": "Asia/Ho_Chi_Minh",
+  "Atlantic/Faeroe": "Atlantic/Faroe",
+  "Europe/Kiev": "Europe/Kyiv",
+  "Pacific/Enderbury": "Pacific/Kanton",
+  "Pacific/Ponape": "Pacific/Pohnpei",
+  "Pacific/Truk": "Pacific/Chuuk",
+};
+
+/** The current IANA name for a zone, so Postgres always knows it ("Asia/Calcutta" → "Asia/Kolkata"). */
+export function canonicalTimeZone(timeZone: string): string {
+  return LEGACY_TIME_ZONES[timeZone] ?? timeZone;
+}
+
 export function isValidTimeZone(timeZone: string): boolean {
   try {
     new Intl.DateTimeFormat("en-US", { timeZone }).format(0);
