@@ -25,6 +25,7 @@ const clerk = vi.hoisted(() => ({
     lastName: string | null;
     update: ReturnType<typeof vi.fn<(p: Record<string, unknown>) => Promise<Result>>>;
     finalize: ReturnType<typeof vi.fn<(p: Record<string, unknown>) => Promise<Result>>>;
+    verifications: { externalAccount: { error: Record<string, unknown> | null } };
   },
 }));
 
@@ -66,6 +67,7 @@ beforeEach(() => {
     lastName: null,
     update: vi.fn(async () => ({ error: null })),
     finalize: vi.fn(async () => ({ error: null })),
+    verifications: { externalAccount: { error: null } },
   };
 });
 
@@ -131,6 +133,19 @@ describe("finishing a Google sign-up", () => {
     await user.click(screen.getByRole("button", { name: "Finish creating account" }));
     expect(await screen.findByText(/Start over and try again/)).toBeTruthy();
     expect(clerk.signUp.finalize).not.toHaveBeenCalled();
+  });
+
+  it("says why when Google refused the sign-up", () => {
+    clerk.signUp.status = "abandoned";
+    clerk.signUp.verifications.externalAccount.error = {
+      code: "oauth_access_denied",
+      message: "vendor text",
+      longMessage: "vendor text",
+      meta: {},
+    };
+    render(<ContinueSignUp />);
+    expect(screen.getByRole("heading", { name: "Let's start again" })).toBeTruthy();
+    expect(screen.getByRole("alert").textContent).toContain("Google sign-in was cancelled.");
   });
 
   it("offers a fresh start when the sign-up expired or needs fields we don't ask for", () => {

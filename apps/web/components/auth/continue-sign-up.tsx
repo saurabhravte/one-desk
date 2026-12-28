@@ -18,7 +18,7 @@ import {
 import { Input } from "~/components/ui/input";
 import { Spinner } from "~/components/ui/spinner";
 import { useAfterAuth } from "~/hooks/use-after-auth";
-import { authErrorView } from "~/lib/auth/errors";
+import { authErrorView, callbackErrorMessage } from "~/lib/auth/errors";
 import { AuthCard } from "./auth-card";
 import { FormAlert } from "./form-alert";
 
@@ -37,7 +37,11 @@ type Values = z.infer<typeof schema>;
  * the SSO callback). We only collect names; anything else means starting over.
  */
 export function ContinueSignUp() {
-  const { signUp, fetchStatus } = useSignUp();
+  const { signUp, errors, fetchStatus } = useSignUp();
+  // Google (or Clerk's bot check) can refuse the sign-up before we see it: say why.
+  const callbackError = callbackErrorMessage(
+    signUp.verifications.externalAccount.error ?? errors.global?.[0],
+  );
   const { navigate, withRedirect } = useAfterAuth();
   const [formError, setFormError] = useState<string | null>(null);
   const busy = fetchStatus === "fetching";
@@ -80,7 +84,7 @@ export function ContinueSignUp() {
         description="This sign-up has expired or needs something we can't ask for here."
         footer={startOver}
       >
-        <span />
+        {callbackError ? <FormAlert message={callbackError} /> : <span />}
       </AuthCard>
     );
   }
@@ -121,7 +125,7 @@ export function ContinueSignUp() {
               </FormItem>
             )}
           />
-          <FormAlert message={formError} />
+          <FormAlert message={formError ?? callbackError} />
           <div id="clerk-captcha" />
           <Button type="submit" size="lg" className="text-button w-full" disabled={busy}>
             {busy ? <Spinner /> : null}

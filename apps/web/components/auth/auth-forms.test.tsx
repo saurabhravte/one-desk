@@ -2,7 +2,7 @@
  * Custom auth screens (T1.19–T1.21): what is sent to Clerk, what the person sees,
  * and that errors land on the right field in plain language. Clerk is mocked.
  */
-import { ClerkAPIResponseError } from "@clerk/nextjs/errors";
+import { ClerkAPIResponseError, ClerkRuntimeError } from "@clerk/nextjs/errors";
 import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi, type Mock } from "vitest";
@@ -33,14 +33,18 @@ type FakeSignUp = {
 const ok: Result = { error: null };
 const step = (impl: StepFn = async () => ok): Step => vi.fn<StepFn>(impl);
 const nav = vi.hoisted(() => ({ push: vi.fn(), replace: vi.fn(), params: new URLSearchParams() }));
-const clerk = vi.hoisted(() => ({ signIn: {} as FakeSignIn, signUp: {} as FakeSignUp }));
+const clerk = vi.hoisted(() => ({
+  signIn: {} as FakeSignIn,
+  signUp: {} as FakeSignUp,
+  signInErrors: {} as { global?: unknown[] | null },
+}));
 
 vi.mock("next/navigation", () => ({
   useRouter: () => ({ push: nav.push, replace: nav.replace }),
   useSearchParams: () => nav.params,
 }));
 vi.mock("@clerk/nextjs", () => ({
-  useSignIn: () => ({ signIn: clerk.signIn, fetchStatus: "idle", errors: {} }),
+  useSignIn: () => ({ signIn: clerk.signIn, fetchStatus: "idle", errors: clerk.signInErrors }),
   useSignUp: () => ({ signUp: clerk.signUp, fetchStatus: "idle", errors: {} }),
 }));
 
@@ -82,6 +86,7 @@ function fakeSignIn(): FakeSignIn {
 }
 
 beforeEach(() => {
+  clerk.signInErrors = {};
   nav.push.mockReset();
   nav.replace.mockReset();
   nav.params = new URLSearchParams();
@@ -190,6 +195,16 @@ describe("SignInForm", () => {
     expect(params.strategy).toBe("oauth_google");
     expect(params.redirectUrl).toBe(`${window.location.origin}/app`);
     expect(new URL(params.redirectCallbackUrl).pathname).toBe("/sign-in/sso-callback");
+  });
+
+  it("says why, when Google sign-in failed on Clerk's side and we were sent back here", () => {
+    clerk.signInErrors = {
+      global: [new ClerkRuntimeError("vendor text", { code: "captcha_invalid" })],
+    };
+    render(<SignInForm />);
+    expect(screen.getByRole("alert").textContent).toContain(
+      "We couldn't check that you're a person.",
+    );
   });
 });
 

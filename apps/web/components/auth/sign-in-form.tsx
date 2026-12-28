@@ -18,7 +18,7 @@ import {
 import { Input } from "~/components/ui/input";
 import { Spinner } from "~/components/ui/spinner";
 import { useAfterAuth } from "~/hooks/use-after-auth";
-import { authErrorView } from "~/lib/auth/errors";
+import { authErrorView, callbackErrorMessage } from "~/lib/auth/errors";
 import { emailSchema } from "~/lib/auth/password";
 import { AuthCard, AuthDivider } from "./auth-card";
 import { CodeStep } from "./code-step";
@@ -47,7 +47,10 @@ const SECOND_STEP_COPY: Record<SecondStep["kind"], (hint: string) => string> = {
 };
 
 export function SignInForm() {
-  const { signIn, fetchStatus } = useSignIn();
+  const { signIn, errors, fetchStatus } = useSignIn();
+  // When the Google round trip fails on Clerk's side, the callback page sends people
+  // here and Clerk keeps the reason on `errors`: say it until they try something else.
+  const callbackError = callbackErrorMessage(errors.global?.[0]);
   const { navigate, target, withRedirect } = useAfterAuth();
   const [formError, setFormError] = useState<string | null>(null);
   const [secondStep, setSecondStep] = useState<SecondStep | null>(null);
@@ -265,7 +268,7 @@ export function SignInForm() {
               </FormItem>
             )}
           />
-          <FormAlert message={formError} />
+          <FormAlert message={formError ?? callbackError} />
           <Button
             type="submit"
             size="lg"

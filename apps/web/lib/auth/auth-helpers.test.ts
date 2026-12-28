@@ -1,6 +1,6 @@
-import { ClerkAPIResponseError } from "@clerk/nextjs/errors";
-import { describe, expect, it } from "vitest";
-import { authErrorView } from "./errors";
+import { ClerkAPIResponseError, ClerkOfflineError, ClerkRuntimeError } from "@clerk/nextjs/errors";
+import { describe, expect, it, vi } from "vitest";
+import { authErrorView, callbackErrorMessage } from "./errors";
 import {
   codeSchema,
   emailSchema,
@@ -138,5 +138,46 @@ describe("authErrorView (plain language)", () => {
     expect(authErrorView(new Error("boom")).message).toBe(
       "Something went wrong. Try again in a moment.",
     );
+  });
+
+  // Clerk 7's signIn/signUp methods return any ClerkError, not only API responses; the
+  // Google round trip fails with these (the cause of the generic message on first sign-in).
+  it("reads the code from runtime and offline errors too", () => {
+    expect(authErrorView(new ClerkOfflineError("offline")).message).toBe(
+      "You seem to be offline. Check your connection and try again.",
+    );
+    expect(
+      authErrorView(new ClerkRuntimeError("vendor text", { code: "captcha_unavailable" })).message,
+    ).toBe("We couldn't check that you're a person. Refresh the page and try again.");
+  });
+
+  it("reads the plain error Clerk leaves on a failed Google sign-up", () => {
+    const refused = {
+      code: "oauth_access_denied",
+      message: "vendor",
+      longMessage: "vendor",
+      meta: {},
+    };
+    expect(callbackErrorMessage(refused)).toBe(
+      "Google sign-in was cancelled. Try again when you're ready.",
+    );
+    expect(
+      callbackErrorMessage({ code: "oauth_token_exchange_error", message: "x", meta: {} }),
+    ).toBe("Google sign-in didn't finish. Try again, or use your email and password.");
+    expect(callbackErrorMessage(null)).toBeNull();
+  });
+
+  it("logs the code of anything it can't explain, and nothing else", () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => undefined);
+    try {
+      authErrorView(clerkError("brand_new_code"));
+      authErrorView(new Error("someone@example.com failed"));
+      expect(warn.mock.calls.map((c) => c.join(" "))).toEqual([
+        "[auth] Unhandled Clerk error code: brand_new_code",
+        "[auth] Unexpected sign-in error: Error",
+      ]);
+    } finally {
+      warn.mockRestore();
+    }
   });
 });
