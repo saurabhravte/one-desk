@@ -1,15 +1,15 @@
-import {
-  Calendar,
-  ChatBubble,
-  ClipboardCheck,
-  Code,
-  Folder,
-  Mail,
-  Page,
-  Table2Columns,
-  VideoCamera,
-} from "iconoir-react";
+import { Page } from "iconoir-react";
 import type { ComponentType, SVGProps } from "react";
+import {
+  AtlassianLogo,
+  GitHubLogo,
+  GmailLogo,
+  GoogleCalendarLogo,
+  GoogleDriveLogo,
+  GoogleMeetLogo,
+  GoogleSheetsLogo,
+  SlackLogo,
+} from "./brand-logos";
 
 export type Provider =
   | "gmail"
@@ -55,12 +55,13 @@ export type AppInfo = {
 const GOOGLE = "https://myaccount.google.com/connections";
 
 /**
- * Plain-language copy for each app (PRD FR-I1–I2, DESIGN §5, T6.8). Generic icons only:
- * no product logos.
+ * Plain-language copy for each app (PRD FR-I1–I2, DESIGN §5, T6.8). Each app shows its
+ * own logo, in its own colours, from SVGL. Two gaps: SVGL has no Google Docs logo (a
+ * generic page icon stands in) and no Jira logo (Atlassian's is used).
  */
 export const APP_INFO: Record<Provider, AppInfo> = {
   gmail: {
-    Icon: Mail,
+    Icon: GmailLogo,
     blurb: "Read, sort and answer email without leaving OneDesk.",
     will: [
       "Show your messages and labels here",
@@ -74,7 +75,7 @@ export const APP_INFO: Record<Provider, AppInfo> = {
     page: "/inbox",
   },
   google_calendar: {
-    Icon: Calendar,
+    Icon: GoogleCalendarLogo,
     blurb: "See your day and plan meetings next to your mail.",
     will: [
       "Show your events and who's coming",
@@ -88,7 +89,7 @@ export const APP_INFO: Record<Provider, AppInfo> = {
     page: "/calendar",
   },
   google_meet: {
-    Icon: VideoCamera,
+    Icon: GoogleMeetLogo,
     blurb: "Make a meeting link in one click and see your recent calls.",
     will: ["Make a new Google Meet link when you ask", "Show the meetings you joined recently"],
     vendor: "Google",
@@ -98,7 +99,7 @@ export const APP_INFO: Record<Provider, AppInfo> = {
     page: "/apps/meet",
   },
   google_drive: {
-    Icon: Folder,
+    Icon: GoogleDriveLogo,
     blurb: "Find and open your files.",
     will: [
       "Search your files by name and text",
@@ -112,7 +113,7 @@ export const APP_INFO: Record<Provider, AppInfo> = {
     page: "/apps/drive",
   },
   google_sheets: {
-    Icon: Table2Columns,
+    Icon: GoogleSheetsLogo,
     blurb: "Read your sheets and add rows.",
     will: [
       "Show your spreadsheets and what's in them",
@@ -140,7 +141,7 @@ export const APP_INFO: Record<Provider, AppInfo> = {
     page: "/apps/docs",
   },
   slack: {
-    Icon: ChatBubble,
+    Icon: SlackLogo,
     blurb: "Read your channels and post messages.",
     will: [
       "Show your channels and their latest messages",
@@ -154,7 +155,7 @@ export const APP_INFO: Record<Provider, AppInfo> = {
     page: "/apps/slack",
   },
   github: {
-    Icon: Code,
+    Icon: GitHubLogo,
     blurb: "Keep track of your issues and pull requests.",
     will: [
       "Show the open issues and pull requests you're part of",
@@ -168,7 +169,7 @@ export const APP_INFO: Record<Provider, AppInfo> = {
     page: "/apps/github",
   },
   jira: {
-    Icon: ClipboardCheck,
+    Icon: AtlassianLogo,
     blurb: "Track and update your issues.",
     will: [
       "Show the issues assigned to you",

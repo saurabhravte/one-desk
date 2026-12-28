@@ -1,6 +1,6 @@
 "use client";
 
-import { Google } from "iconoir-react";
+import { GoogleLogo } from "~/components/integrations/brand-logos";
 import { Button } from "~/components/ui/button";
 import { Spinner } from "~/components/ui/spinner";
 
@@ -23,7 +23,7 @@ export function GoogleButton({
       onClick={onClick}
       disabled={disabled || pending}
     >
-      {pending ? <Spinner /> : <Google aria-hidden />}
+      {pending ? <Spinner /> : <GoogleLogo aria-hidden />}
       Continue with Google
     </Button>
   );

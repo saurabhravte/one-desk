@@ -1,14 +1,12 @@
-import {
-  Calendar,
-  Check,
-  GitFork,
-  GoogleDocs,
-  GoogleDrive,
-  Mail,
-  Sparks,
-  Table2Columns,
-} from "iconoir-react";
+import { Calendar, Check, GoogleDocs, Mail, Sparks } from "iconoir-react";
 import { BrandMark } from "~/components/app/brand-mark";
+import {
+  GitHubLogo,
+  GmailLogo,
+  GoogleCalendarLogo,
+  GoogleDriveLogo,
+  GoogleSheetsLogo,
+} from "~/components/integrations/brand-logos";
 import { cn } from "~/lib/utils";
 
 /**
@@ -221,12 +219,13 @@ function PreviewCard({
 }
 
 const APPS = [
-  { name: "Gmail", Icon: Mail, on: true },
-  { name: "Calendar", Icon: Calendar, on: true },
-  { name: "Drive", Icon: GoogleDrive, on: true },
+  { name: "Gmail", Icon: GmailLogo, on: true },
+  { name: "Calendar", Icon: GoogleCalendarLogo, on: true },
+  { name: "Drive", Icon: GoogleDriveLogo, on: true },
+  // SVGL has no Google Docs logo, so Docs keeps the icon set's drawing.
   { name: "Docs", Icon: GoogleDocs, on: false },
-  { name: "Sheets", Icon: Table2Columns, on: true },
-  { name: "GitHub", Icon: GitFork, on: false },
+  { name: "Sheets", Icon: GoogleSheetsLogo, on: true },
+  { name: "GitHub", Icon: GitHubLogo, on: false },
 ];
 
 export function AppsPreview() {

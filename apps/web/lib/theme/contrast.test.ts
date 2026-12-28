@@ -141,7 +141,9 @@ describe("components", () => {
       else if (
         /\.tsx?$/.test(name) &&
         !/\.test\.tsx?$/.test(name) &&
-        !full.endsWith(join("theme", "tokens.ts"))
+        !full.endsWith(join("theme", "tokens.ts")) &&
+        // Brand logos from SVGL keep their makers' own colours (DESIGN §2).
+        !full.includes(join("components", "ui", "svgs"))
       ) {
         out.push(full);
       }
