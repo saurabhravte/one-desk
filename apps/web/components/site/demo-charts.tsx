@@ -1,18 +1,16 @@
 "use client";
 
-import { Bar, BarChart, CartesianGrid, Line, LineChart, XAxis, YAxis } from "recharts";
-import {
-  ChartContainer,
-  ChartTooltip,
-  ChartTooltipContent,
-  type ChartConfig,
-} from "~/components/ui/chart";
+import { ChartBoundary, ChartEmpty, ChartError } from "~/components/charts/chart-states";
+import { EvilBarChart } from "~/components/evilcharts/charts/recharts-bar-chart";
+import { EvilLineChart } from "~/components/evilcharts/charts/recharts-line-chart";
+import type { ChartConfig } from "~/components/evilcharts/ui/recharts-chart";
 
 /**
  * Three charts for How it works (T9.2). The numbers are made up to show what the
  * product does, and each chart says so in its caption. Every chart has the same
  * numbers as a table for screen readers (DESIGN §8); series differ by more than colour
- * (line style, legend shapes).
+ * (line style, legend shapes). Drawn with EvilCharts; colours are the theme's chart
+ * tokens, so light and dark both follow the theme.
  */
 
 const TIME = [
@@ -22,8 +20,8 @@ const TIME = [
   { week: "Week 4", before: 9.6, after: 5.6 },
 ];
 const timeConfig = {
-  before: { label: "Without OneDesk", color: "var(--chart-3)" },
-  after: { label: "With OneDesk", color: "var(--chart-1)" },
+  before: { label: "Without OneDesk", colors: { light: ["var(--chart-3)"] } },
+  after: { label: "With OneDesk", colors: { light: ["var(--chart-1)"] } },
 } satisfies ChartConfig;
 
 const INBOX = [
@@ -34,9 +32,9 @@ const INBOX = [
   { day: "Fri", important: 5, normal: 11, later: 29 },
 ];
 const inboxConfig = {
-  important: { label: "Important", color: "var(--chart-1)" },
-  normal: { label: "Normal", color: "var(--chart-2)" },
-  later: { label: "Later", color: "var(--chart-4)" },
+  important: { label: "Important", colors: { light: ["var(--chart-1)"] } },
+  normal: { label: "Normal", colors: { light: ["var(--chart-2)"] } },
+  later: { label: "Later", colors: { light: ["var(--chart-4)"] } },
 } satisfies ChartConfig;
 
 const ASSIST = [
@@ -46,8 +44,8 @@ const ASSIST = [
   { week: "Week 4", approved: 31, edited: 4 },
 ];
 const assistConfig = {
-  approved: { label: "Approved as suggested", color: "var(--chart-1)" },
-  edited: { label: "Edited first", color: "var(--chart-2)" },
+  approved: { label: "Approved as suggested", colors: { light: ["var(--chart-1)"] } },
+  edited: { label: "Edited first", colors: { light: ["var(--chart-2)"] } },
 } satisfies ChartConfig;
 
 function ChartCard({
@@ -64,7 +62,18 @@ function ChartCard({
   return (
     <figure className="bg-card flex flex-col gap-3 rounded-2xl border p-5">
       <h3 className="text-h3">{title}</h3>
-      {children}
+      {table.rows.length === 0 ? (
+        <ChartEmpty className="h-48" message="No numbers to show yet." />
+      ) : (
+        <ChartBoundary
+          fallback={(retry) => (
+            <ChartError className="h-48" message="This chart couldn't be drawn." onRetry={retry} />
+          )}
+        >
+          {/* Hidden from screen readers: the table below has the same numbers. */}
+          <div aria-hidden>{children}</div>
+        </ChartBoundary>
+      )}
       <ul className="text-meta text-muted-foreground flex flex-wrap gap-3" aria-hidden>
         {legend.map((l) => (
           <li key={l.label} className="flex items-center gap-1.5">
@@ -130,22 +139,21 @@ export function DemoCharts() {
           rows: TIME.map((t) => [t.week, t.before, t.after]),
         }}
       >
-        <ChartContainer config={timeConfig} className="aspect-auto h-48 w-full" aria-hidden>
-          <LineChart accessibilityLayer={false} data={TIME} margin={{ left: -20, right: 8 }}>
-            <CartesianGrid vertical={false} />
-            <XAxis dataKey="week" tickLine={false} axisLine={false} />
-            <YAxis tickLine={false} axisLine={false} width={40} domain={[0, 12]} />
-            <ChartTooltip content={<ChartTooltipContent />} />
-            <Line
-              dataKey="before"
-              stroke="var(--color-before)"
-              strokeWidth={2}
-              strokeDasharray="5 4"
-              dot={false}
-            />
-            <Line dataKey="after" stroke="var(--color-after)" strokeWidth={2.5} dot />
-          </LineChart>
-        </ChartContainer>
+        <EvilLineChart
+          config={timeConfig}
+          data={TIME}
+          className="aspect-auto h-48 w-full"
+          chartProps={{ accessibilityLayer: false, margin: { top: 8, left: 0, right: 8 } }}
+        >
+          <EvilLineChart.Grid vertical={false} />
+          <EvilLineChart.XAxis dataKey="week" />
+          <EvilLineChart.YAxis interval={0} domain={[0, 12]} />
+          <EvilLineChart.Tooltip />
+          <EvilLineChart.Line dataKey="before" strokeVariant="dashed" strokeWidth={2} />
+          <EvilLineChart.Line dataKey="after" strokeWidth={2.5}>
+            <EvilLineChart.Dot />
+          </EvilLineChart.Line>
+        </EvilLineChart>
       </ChartCard>
 
       <ChartCard
@@ -160,17 +168,21 @@ export function DemoCharts() {
           rows: INBOX.map((d) => [d.day, d.important, d.normal, d.later]),
         }}
       >
-        <ChartContainer config={inboxConfig} className="aspect-auto h-48 w-full" aria-hidden>
-          <BarChart accessibilityLayer={false} data={INBOX} margin={{ left: -20, right: 8 }}>
-            <CartesianGrid vertical={false} />
-            <XAxis dataKey="day" tickLine={false} axisLine={false} />
-            <YAxis tickLine={false} axisLine={false} width={40} />
-            <ChartTooltip content={<ChartTooltipContent />} />
-            <Bar dataKey="important" stackId="a" fill="var(--color-important)" />
-            <Bar dataKey="normal" stackId="a" fill="var(--color-normal)" />
-            <Bar dataKey="later" stackId="a" fill="var(--color-later)" radius={[3, 3, 0, 0]} />
-          </BarChart>
-        </ChartContainer>
+        <EvilBarChart
+          config={inboxConfig}
+          data={INBOX}
+          stackType="stacked"
+          className="aspect-auto h-48 w-full"
+          chartProps={{ accessibilityLayer: false, margin: { top: 8, left: 0, right: 8 } }}
+        >
+          <EvilBarChart.Grid vertical={false} />
+          <EvilBarChart.XAxis dataKey="day" />
+          <EvilBarChart.YAxis interval={0} />
+          <EvilBarChart.Tooltip />
+          <EvilBarChart.Bar dataKey="important" />
+          <EvilBarChart.Bar dataKey="normal" />
+          <EvilBarChart.Bar dataKey="later" />
+        </EvilBarChart>
       </ChartCard>
 
       <ChartCard
@@ -184,22 +196,21 @@ export function DemoCharts() {
           rows: ASSIST.map((a) => [a.week, a.approved, a.edited]),
         }}
       >
-        <ChartContainer config={assistConfig} className="aspect-auto h-48 w-full" aria-hidden>
-          <LineChart accessibilityLayer={false} data={ASSIST} margin={{ left: -20, right: 8 }}>
-            <CartesianGrid vertical={false} />
-            <XAxis dataKey="week" tickLine={false} axisLine={false} />
-            <YAxis tickLine={false} axisLine={false} width={40} />
-            <ChartTooltip content={<ChartTooltipContent />} />
-            <Line dataKey="approved" stroke="var(--color-approved)" strokeWidth={2.5} dot />
-            <Line
-              dataKey="edited"
-              stroke="var(--color-edited)"
-              strokeWidth={2}
-              strokeDasharray="5 4"
-              dot={false}
-            />
-          </LineChart>
-        </ChartContainer>
+        <EvilLineChart
+          config={assistConfig}
+          data={ASSIST}
+          className="aspect-auto h-48 w-full"
+          chartProps={{ accessibilityLayer: false, margin: { top: 8, left: 0, right: 8 } }}
+        >
+          <EvilLineChart.Grid vertical={false} />
+          <EvilLineChart.XAxis dataKey="week" />
+          <EvilLineChart.YAxis interval={0} />
+          <EvilLineChart.Tooltip />
+          <EvilLineChart.Line dataKey="approved" strokeWidth={2.5}>
+            <EvilLineChart.Dot />
+          </EvilLineChart.Line>
+          <EvilLineChart.Line dataKey="edited" strokeVariant="dashed" strokeWidth={2} />
+        </EvilLineChart>
       </ChartCard>
     </div>
   );

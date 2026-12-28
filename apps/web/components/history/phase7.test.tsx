@@ -89,6 +89,29 @@ describe("History", () => {
   });
 });
 
+describe("History chart states", () => {
+  it("says so when nothing happened in the range", async () => {
+    api.historyStats.mockResolvedValue({
+      timeZone: "Asia/Kolkata",
+      days: [{ date: "2026-12-25", mail: 0, calendar: 0, assistant: 0, apps: 0, account: 0 }],
+      totals: { you: 0, assistant: 0 },
+    });
+    await renderApp("/app/history");
+    expect(await screen.findByText("Nothing happened in the last 30 days.")).toBeTruthy();
+  });
+
+  it("shows the error with Try again when the numbers can't load", async () => {
+    api.historyStats.mockRejectedValue(new Error("down"));
+    await renderApp("/app/history");
+    const section = (await screen.findByRole("heading", { name: "Activity" })).closest("section");
+    if (!section) throw new Error("Activity card missing");
+    await waitFor(() => expect(within(section).getByRole("alert")).toBeTruthy(), {
+      timeout: 15_000,
+    });
+    expect(within(section).getByRole("button", { name: "Try again" })).toBeTruthy();
+  });
+});
+
 describe("Feature requests", () => {
   it("adds a request at once, votes once, and lets admins change status", async () => {
     phase7.requests = [

@@ -13,15 +13,11 @@ import {
   Undo,
 } from "iconoir-react";
 import { useId, useMemo, useState, type ComponentType, type SVGProps } from "react";
-import { Bar, BarChart, CartesianGrid, XAxis, YAxis } from "recharts";
 import { ConfirmDialog, ListSkeleton, Problem } from "~/components/apps/shared";
 import { Button } from "~/components/ui/button";
-import {
-  ChartContainer,
-  ChartTooltip,
-  ChartTooltipContent,
-  type ChartConfig,
-} from "~/components/ui/chart";
+import { ChartBoundary, ChartEmpty, ChartError } from "~/components/charts/chart-states";
+import { EvilBarChart } from "~/components/evilcharts/charts/recharts-bar-chart";
+import type { ChartConfig } from "~/components/evilcharts/ui/recharts-chart";
 import { Input } from "~/components/ui/input";
 import { Label } from "~/components/ui/label";
 import {
@@ -60,9 +56,10 @@ const CATEGORY = Object.fromEntries(CATEGORIES.map((c) => [c.id, c])) as Record<
   (typeof CATEGORIES)[number]
 >;
 
+// Colours are the theme's chart tokens, so light and dark both follow the theme.
 const chartConfig = Object.fromEntries(
-  CATEGORIES.map((c) => [c.id, { label: c.label, color: c.color }]),
-) satisfies ChartConfig;
+  CATEGORIES.map((c) => [c.id, { label: c.label, colors: { light: [c.color] } }]),
+) as Record<HistoryCategory, ChartConfig[string]>;
 
 /**
  * /app/history (T7.1, T7.2): a chart of what was done per day, filters (kind, who, dates)
@@ -136,37 +133,46 @@ function ActivityChart() {
           ))}
         </div>
       </div>
-      {stats.isPending ? (
-        <ListSkeleton />
-      ) : stats.isError ? (
-        <Problem message={errorMessage(stats.error)} onRetry={() => void stats.refetch()} />
+      {stats.isError ? (
+        <ChartError
+          className="h-56"
+          message={errorMessage(stats.error)}
+          onRetry={() => void stats.refetch()}
+        />
+      ) : stats.data && stats.data.totals.you + stats.data.totals.assistant === 0 ? (
+        <ChartEmpty className="h-56" message={`Nothing happened in the last ${days} days.`} />
       ) : (
         <>
-          <ChartContainer config={chartConfig} className="aspect-auto h-56 w-full" aria-hidden>
-            <BarChart accessibilityLayer={false} data={data} margin={{ left: -20, right: 4 }}>
-              <CartesianGrid vertical={false} />
-              <XAxis dataKey="label" tickLine={false} axisLine={false} minTickGap={16} />
-              <YAxis allowDecimals={false} tickLine={false} axisLine={false} width={40} />
-              <ChartTooltip content={<ChartTooltipContent />} />
-              {CATEGORIES.map((c, i) => (
-                <Bar
-                  key={c.id}
-                  dataKey={c.id}
-                  stackId="a"
-                  fill={`var(--color-${c.id})`}
-                  radius={i === CATEGORIES.length - 1 ? [3, 3, 0, 0] : 0}
-                />
-              ))}
-            </BarChart>
-          </ChartContainer>
-          <ul className="text-meta text-muted-foreground flex flex-wrap gap-3" aria-hidden>
-            {CATEGORIES.map((c) => (
-              <li key={c.id} className="flex items-center gap-1.5">
-                <span className="size-2.5 rounded-sm" style={{ background: c.color }} />
-                {c.label}
-              </li>
-            ))}
-          </ul>
+          <ChartBoundary
+            fallback={(retry) => (
+              <ChartError
+                className="h-56"
+                message="This chart couldn't be drawn. The list below has everything."
+                onRetry={retry}
+              />
+            )}
+          >
+            {/* Hidden from screen readers: the table below has the same numbers. */}
+            <div aria-hidden>
+              <EvilBarChart
+                config={chartConfig}
+                data={data}
+                stackType="stacked"
+                isLoading={stats.isPending}
+                className="aspect-auto h-56 w-full"
+                chartProps={{ accessibilityLayer: false, margin: { top: 8, left: 0, right: 4 } }}
+              >
+                <EvilBarChart.Grid vertical={false} />
+                <EvilBarChart.XAxis dataKey="label" minTickGap={16} />
+                <EvilBarChart.YAxis interval={0} allowDecimals={false} />
+                <EvilBarChart.Tooltip />
+                <EvilBarChart.Legend align="left" verticalAlign="bottom" />
+                {CATEGORIES.map((c) => (
+                  <EvilBarChart.Bar key={c.id} dataKey={c.id} />
+                ))}
+              </EvilBarChart>
+            </div>
+          </ChartBoundary>
           {/* The same numbers for screen readers (DESIGN §8: every chart has a text form). */}
           <div className="sr-only">
             <table>
@@ -369,7 +375,7 @@ function Entry({ item }: { item: HistoryItem }) {
       <div className="flex flex-wrap items-center gap-3">
         <Icon aria-hidden className="text-muted-foreground shrink-0" />
         <div className="min-w-0 flex-1">
-          <p className={cn("text-label break-words", item.undoneAt && "line-through opacity-70")}>
+          <p className={cn("text-label wrap-break-word", item.undoneAt && "line-through opacity-70")}>
             {item.summary}
           </p>
           <p className="text-meta text-muted-foreground flex flex-wrap items-center gap-2">
