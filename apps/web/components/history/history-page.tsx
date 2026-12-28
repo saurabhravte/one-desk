@@ -375,7 +375,9 @@ function Entry({ item }: { item: HistoryItem }) {
       <div className="flex flex-wrap items-center gap-3">
         <Icon aria-hidden className="text-muted-foreground shrink-0" />
         <div className="min-w-0 flex-1">
-          <p className={cn("text-label wrap-break-word", item.undoneAt && "line-through opacity-70")}>
+          <p
+            className={cn("text-label wrap-break-word", item.undoneAt && "line-through opacity-70")}
+          >
             {item.summary}
           </p>
           <p className="text-meta text-muted-foreground flex flex-wrap items-center gap-2">
