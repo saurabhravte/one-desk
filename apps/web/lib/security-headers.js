@@ -4,11 +4,15 @@
  * next.config.js can import it without a build step.
  *
  * The CSP allows only what the pages load: our own files, the API, Clerk (its Frontend
- * API host comes from the publishable key, plus its avatar images and bot check) and
+ * API host comes from the publishable key, plus its avatar images, its bot check and
+ * Clerk Protect, its fraud check on sign-up, at *.protect.clerk.com) and
  * Razorpay Checkout. Next.js adds small inline scripts to every page, so scripts need
  * 'unsafe-inline' (a nonce would make every page dynamic); 'unsafe-eval' only in
  * development, for React's error overlay.
  */
+
+/** Clerk Protect's hosts (clerk.com/docs/guides/secure/best-practices/csp-headers). */
+const CLERK_PROTECT = "https://*.protect.clerk.com";
 
 /**
  * Clerk's Frontend API host, from the publishable key (pk_test_<base64 host + "$">).
@@ -55,6 +59,7 @@ export function securityHeaders({ publishableKey, apiUrl, production }) {
       "'unsafe-inline'",
       ...(production ? [] : ["'unsafe-eval'"]),
       clerk,
+      CLERK_PROTECT,
       "https://challenges.cloudflare.com",
       "https://checkout.razorpay.com",
     ],
@@ -65,6 +70,8 @@ export function securityHeaders({ publishableKey, apiUrl, production }) {
       "'self'",
       ...(api ? [api] : []),
       clerk,
+      // Protect's hosts answer on ports other than 443, so the port wildcard is needed.
+      `${CLERK_PROTECT}:*`,
       "https://clerk-telemetry.com",
       "https://api.razorpay.com",
       "https://lumberjack.razorpay.com",
@@ -72,6 +79,7 @@ export function securityHeaders({ publishableKey, apiUrl, production }) {
     ],
     "frame-src": [
       "https://challenges.cloudflare.com",
+      CLERK_PROTECT,
       "https://api.razorpay.com",
       "https://checkout.razorpay.com",
     ],

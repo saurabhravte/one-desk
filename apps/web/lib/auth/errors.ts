@@ -65,6 +65,9 @@ const MESSAGES: Record<string, string> = {
   sign_up_mode_restricted:
     "New accounts can't be created right now. Ask for an invitation, or sign in if you already have an account.",
   user_banned: "This account can't sign in. Contact support if you think this is a mistake.",
+  // Clerk Protect (its fraud check) stopped the sign-up, e.g. its check couldn't run.
+  action_blocked:
+    "We couldn't finish a security check. Turn off ad or script blockers for this site, refresh, and try again.",
 };
 
 type Meta = { paramName?: string; lockoutExpiresInSeconds?: number };

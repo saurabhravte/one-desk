@@ -167,6 +167,12 @@ describe("authErrorView (plain language)", () => {
     expect(callbackErrorMessage(null)).toBeNull();
   });
 
+  it("explains a sign-up that Clerk Protect blocked", () => {
+    expect(authErrorView(clerkError("action_blocked")).message).toBe(
+      "We couldn't finish a security check. Turn off ad or script blockers for this site, refresh, and try again.",
+    );
+  });
+
   it("logs the code of anything it can't explain, and nothing else", () => {
     const warn = vi.spyOn(console, "warn").mockImplementation(() => undefined);
     try {

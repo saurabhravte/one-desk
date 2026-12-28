@@ -28,6 +28,10 @@ describe("web security headers (SECURITY §6)", () => {
     expect(csp).toMatch(/connect-src [^;]*https:\/\/api\.onedesk\.app/);
     expect(csp).toMatch(/script-src [^;]*https:\/\/example\.clerk\.accounts\.dev/);
     expect(csp).toMatch(/script-src [^;]*https:\/\/checkout\.razorpay\.com/);
+    // Clerk Protect: its script, its check frame, and its calls on non-443 ports.
+    expect(csp).toMatch(/script-src [^;]*https:\/\/\*\.protect\.clerk\.com(\s|;)/);
+    expect(csp).toMatch(/frame-src [^;]*https:\/\/\*\.protect\.clerk\.com(\s|;)/);
+    expect(csp).toMatch(/connect-src [^;]*https:\/\/\*\.protect\.clerk\.com:\*/);
     expect(csp).not.toContain("unsafe-eval");
     expect(csp).not.toMatch(/(script|connect|img)-src [^;]*\s\*(\s|;|$)/);
     expect(header(list, "X-Frame-Options")).toBe("DENY");
