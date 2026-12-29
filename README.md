@@ -9,7 +9,6 @@
 Gmail, Google Calendar and your other work tools in one place, with an AI assistant that
 asks before it acts.
 
-[![CI](https://github.com/saurabhravte/one-desk/actions/workflows/ci.yml/badge.svg)](https://github.com/saurabhravte/one-desk/actions/workflows/ci.yml)
 ![Node](https://img.shields.io/badge/node-26-339933?logo=nodedotjs&logoColor=white)
 ![pnpm](https://img.shields.io/badge/pnpm-12-F69220?logo=pnpm&logoColor=white)
 ![TypeScript](https://img.shields.io/badge/TypeScript-6-3178C6?logo=typescript&logoColor=white)
@@ -19,11 +18,6 @@ asks before it acts.
 
 **Live app:** _coming soon_ · [Source](https://github.com/saurabhravte/one-desk) ·
 [Report a bug](https://github.com/saurabhravte/one-desk/issues)
-
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset=".github/assets/home-dark.png" />
-  <img src=".github/assets/home-light.png" alt="OneDesk home page: the assistant proposes moving an event and sending an email, and waits for approval" />
-</picture>
 
 </div>
 
@@ -70,11 +64,6 @@ asks before it acts.
 - **Polished and accessible.** Light and dark themes, keyboard shortcuts, works on phones,
   screen-reader tables for every chart, and colour contrast checked in tests.
 
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset=".github/assets/charts-dark.png" />
-  <img src=".github/assets/charts-light.png" alt="Charts from the How it works page: hours in email per week, inbox by importance, and assistant suggestions" />
-</picture>
-
 ## Tech stack
 
 | Area | Technology |
@@ -88,7 +77,7 @@ asks before it acts.
 | Integrations | [Corsair](https://corsair.dev) for Google Workspace, Slack, GitHub and Jira |
 | AI | OpenAI, Google Gemini and Anthropic Claude through their REST APIs |
 | Billing | [Razorpay](https://razorpay.com) Subscriptions |
-| Tooling | [Turborepo](https://turbo.build), [pnpm](https://pnpm.io), TypeScript 6 (strict), [Vitest](https://vitest.dev), [Playwright](https://playwright.dev), ESLint, Prettier, GitHub Actions |
+| Tooling | [Turborepo](https://turbo.build), [pnpm](https://pnpm.io), TypeScript 6 (strict), [Vitest](https://vitest.dev), [Playwright](https://playwright.dev), ESLint, Prettier |
 
 ## Architecture
 
@@ -301,7 +290,8 @@ pnpm --filter web e2e
 Public pages are always tested: content, keyboard, themes, reduced motion, accessibility,
 phone widths, security headers, and no secrets in the JavaScript. To test the signed-in
 app, set `E2E_CLERK_USER_EMAIL` and `E2E_CLERK_USER_PASSWORD` for a Clerk **test** user.
-`pnpm --filter web e2e:screenshots` saves light and dark screenshots of the app.
+`pnpm --filter web e2e:screenshots` saves light and dark screenshots of the app to
+`apps/web/test-results/screenshots/` (git-ignored).
 
 ## Security
 
@@ -352,9 +342,8 @@ public issue.
 
 - Work happens on `main` in small [Conventional Commits](https://www.conventionalcommits.org)
   (`feat(mail): …`, `fix(auth): …`, `docs: …`).
-- Before pushing, run `pnpm lint`, `pnpm check-types`, `pnpm test` and
-  `pnpm format:check`. CI runs the same checks, plus the build and the database schema
-  check.
+- Before pushing, run `pnpm lint`, `pnpm check-types`, `pnpm test`, `pnpm format:check`
+  and `pnpm db:check`.
 
 ---
 
