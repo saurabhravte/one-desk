@@ -9,6 +9,9 @@ export default defineConfig({
   // Optional native add-ons that are loaded lazily inside try/catch.
   external: ["pg-native"],
   splitting: false,
+  // Some bundled ESM packages (Corsair) read import.meta.url, which is empty in a CommonJS
+  // bundle and crashed the server at start. The shim fills it from __filename.
+  shims: true,
   bundle: true,
   platform: "node",
   target: "node26",
@@ -18,5 +21,4 @@ export default defineConfig({
   loader: { ".json": "copy" },
   minify: true,
   sourcemap: false,
-  shims:true
 });
