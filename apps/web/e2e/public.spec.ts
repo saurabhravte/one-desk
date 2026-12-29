@@ -103,6 +103,7 @@ test.describe("public pages", () => {
       "RAZORPAY_WEBHOOK_SECRET",
       "CORSAIR_API_KEY",
       "OPENAI_API_KEY",
+      "GEMINI_API_KEY",
       "DATABASE_URL",
       "DATABASE_SYSTEM_URL",
       "DATABASE_MIGRATION_URL",

@@ -19,7 +19,7 @@ import HistoryService from "../history";
 import UserService from "../user";
 import { aiKeyAad, decryptSecret } from "../utils/crypto";
 import { appKeyring } from "../utils/keyring";
-import AiService, { type AppAi } from "./index";
+import AiService, { APP_AI_MODELS, type AppAi } from "./index";
 import { providersOutputSchema } from "./model";
 
 const adminUrl = testDatabaseUrls(process.env.TEST_DB ?? "onedesk_test_services").admin;
@@ -27,6 +27,7 @@ const users = new UserService();
 const OPENAI_KEY = "sk-proj-mykey0123456789abcdWXYZ";
 const GEMINI_KEY = "AIzaSyD-mykey0123456789abcdEFGH";
 const APP_KEY = "sk-app-key-0123456789abcdefghij";
+const APP_GEMINI_KEY = "AIzaSyApp-key0123456789abcdefgh";
 const NOW = new Date("2026-12-25T06:00:00Z");
 
 /** A provider that accepts `good` keys, answers "hello", and records who called. */
@@ -234,7 +235,7 @@ describe("which AI a call uses (T5.3b)", () => {
   });
 
   it("never gives a Free person the app's key", async () => {
-    appAi = { apiKey: APP_KEY, model: "gpt-6-luna" };
+    appAi = { provider: "openai", apiKey: APP_KEY, model: "gpt-6-luna" };
     const userId = await seedUser("user_free");
     await expect(say(service, userId)).rejects.toMatchObject({
       code: "PRECONDITION_FAILED",
@@ -249,7 +250,7 @@ describe("which AI a call uses (T5.3b)", () => {
       userMessage: "OneDesk's built-in AI isn't set up here yet. Add your own AI key to use it.",
     });
 
-    appAi = { apiKey: APP_KEY, model: "gpt-6-luna" };
+    appAi = { provider: "openai", apiKey: APP_KEY, model: "gpt-6-luna" };
     await systemDb
       .update(planLimitsTable)
       .set({ aiChatPerDay: 2 })
@@ -274,8 +275,27 @@ describe("which AI a call uses (T5.3b)", () => {
       .where(eq(planLimitsTable.plan, "pro"));
   });
 
+  it("gives Pro the app's Gemini key by default, and says so", async () => {
+    appAi = { provider: "gemini", apiKey: APP_GEMINI_KEY, model: APP_AI_MODELS.gemini };
+    const userId = await seedUser("user_pro", "pro");
+    expect(await say(service, userId)).toEqual({
+      provider: "gemini",
+      model: "gemini-3.5-flash-lite",
+      text: "hello",
+    });
+    expect(fetchCalls.at(-1)).toEqual({
+      url: "https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-flash-lite:generateContent",
+      auth: APP_GEMINI_KEY,
+    });
+    expect(await service.aiStatus(userId, NOW)).toMatchObject({
+      source: "app",
+      provider: "gemini",
+      model: "gemini-3.5-flash-lite",
+    });
+  });
+
   it("lets only one of two calls through when one use is left", async () => {
-    appAi = { apiKey: APP_KEY, model: "gpt-6-luna" };
+    appAi = { provider: "openai", apiKey: APP_KEY, model: "gpt-6-luna" };
     const userId = await seedUser("user_pro", "pro");
     await systemDb
       .update(planLimitsTable)

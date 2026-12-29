@@ -4,7 +4,7 @@
  * - People's own keys (BYOK): checked with the provider before saving, stored with
  *   AES-256-GCM (AAD binds the key to its owner and provider), never returned or logged;
  *   last4 only. Gemini and Claude keys need Pro (D25).
- * - Which AI a call uses: the person's own key (no daily limit) → the app's OpenAI key,
+ * - Which AI a call uses: the person's own key (no daily limit) → the app's own key (Gemini by default, D120),
  *   only on Pro and only its cheap model, counted against today's cap in `plan_limits`
  *   → otherwise "add a key or upgrade" (D21).
  * - `run` is how other services call AI: resolve, count, call, record use.
@@ -43,7 +43,13 @@ type KeyRow = typeof aiKeysTable.$inferSelect;
 type Plan = "free" | "pro";
 
 /** The app's own key, when this server has one (Pro only, D21). */
-export type AppAi = { apiKey: string; model: string } | null;
+/** The app's own AI for Pro people without a key: Gemini by default (D120). */
+export type AppAi = { provider: "gemini" | "openai"; apiKey: string; model: string } | null;
+
+/** The cheap model each provider's app key uses unless AI_MODEL_DEFAULT says otherwise. */
+export const APP_AI_MODELS = { gemini: "gemini-3.5-flash-lite", openai: "gpt-6-luna" } as const;
+
+const APP_AI_NAMES = { gemini: "Google Gemini", openai: "OpenAI" } as const;
 
 /** AI isn't available to this person: add a key, upgrade, or the server has no app key. */
 export class AiUnavailableError extends AppError {
@@ -113,7 +119,10 @@ export default class AiService {
   }
   private appAi(): AppAi {
     if (this.options.appAi) return this.options.appAi();
-    return env.OPENAI_API_KEY ? { apiKey: env.OPENAI_API_KEY, model: env.AI_MODEL_DEFAULT } : null;
+    const provider = env.AI_APP_PROVIDER;
+    const apiKey = provider === "gemini" ? env.GEMINI_API_KEY : env.OPENAI_API_KEY;
+    if (!apiKey) return null;
+    return { provider, apiKey, model: env.AI_MODEL_DEFAULT ?? APP_AI_MODELS[provider] };
   }
 
   // ── the Your AI key page ──────────────────────────────────────────────────
@@ -391,10 +400,10 @@ export default class AiService {
     if (!app) throw new AiUnavailableError("not_configured");
     return {
       source: "app",
-      provider: "openai",
-      displayName: "OpenAI",
+      provider: app.provider,
+      displayName: APP_AI_NAMES[app.provider],
       model: app.model,
-      client: llmClient("openai", app.apiKey, this.fetch),
+      client: llmClient(app.provider, app.apiKey, this.fetch),
       keyId: null,
     };
   }
@@ -488,7 +497,7 @@ export default class AiService {
       plan,
       available: true,
       source: "app",
-      provider: "openai",
+      provider: app.provider,
       model: app.model,
       reason: null,
       chat: { used: used?.count ?? 0, limit: await this.limit(tx, userId, "chat") },

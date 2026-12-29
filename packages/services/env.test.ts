@@ -1,4 +1,4 @@
-/** Corsair settings (T2.1): all three keys or none, and no development key in production. */
+/** Corsair (T2.1) and built-in AI (D120) settings: checked at start, so mistakes surface early. */
 import { randomBytes } from "node:crypto";
 import { describe, expect, it } from "vitest";
 import { parseServicesEnv } from "./env";
@@ -66,5 +66,42 @@ describe("Corsair settings", () => {
     [{ CORSAIR_DELIVERY_URL: "https://abc.ngrok-free.app/webhooks" }, /must end in \/api\/corsair/],
   ])("refuse %o", (override, message) => {
     expect(() => parseServicesEnv({ ...base, ...corsair, ...override })).toThrow(message);
+  });
+});
+
+describe("Built-in AI settings (D120)", () => {
+  const noAi = {
+    ...base,
+    AI_APP_PROVIDER: undefined,
+    AI_MODEL_DEFAULT: undefined,
+    GEMINI_API_KEY: undefined,
+    OPENAI_API_KEY: undefined,
+  };
+
+  it("use Gemini by default", () => {
+    expect(parseServicesEnv(noAi).AI_APP_PROVIDER).toBe("gemini");
+  });
+
+  it("refuse a model from the other provider, so no call fails later", () => {
+    expect(() => parseServicesEnv({ ...noAi, AI_MODEL_DEFAULT: "gpt-6-luna" })).toThrow(
+      /isn't a Gemini model/,
+    );
+    expect(() =>
+      parseServicesEnv({
+        ...noAi,
+        AI_APP_PROVIDER: "openai",
+        AI_MODEL_DEFAULT: "gemini-3.5-flash-lite",
+      }),
+    ).toThrow(/isn't an OpenAI model/);
+  });
+
+  it("accept a matching model", () => {
+    expect(
+      parseServicesEnv({ ...noAi, AI_MODEL_DEFAULT: "gemini-3.5-flash-lite" }).AI_MODEL_DEFAULT,
+    ).toBe("gemini-3.5-flash-lite");
+    expect(
+      parseServicesEnv({ ...noAi, AI_APP_PROVIDER: "openai", AI_MODEL_DEFAULT: "gpt-6-luna" })
+        .AI_APP_PROVIDER,
+    ).toBe("openai");
   });
 });

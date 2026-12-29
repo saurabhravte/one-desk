@@ -128,7 +128,7 @@ One calm, fast place to handle email, calendar and the rest of your work apps �
 - FR-O8 Each also exposed to the AI assistant as allowlisted tools.
 
 ### 6.6 AI
-- FR-AI1 Default model GPT-4o mini (configurable via env); the app's own key only ever uses cheap models. With their own key, users may pick from an allowlist that includes larger models (they pay their provider) — Q15.
+- FR-AI1 The app's own key is Google Gemini, default model `gemini-3.5-flash-lite` (D120; provider and model configurable via env, OpenAI still possible); the app's own key only ever uses cheap models. With their own key, users may pick from an allowlist that includes larger models (they pay their provider) — Q15.
 - FR-AI2 BYO keys: OpenAI (all plans); Google Gemini and Anthropic Claude (Pro plan). Tabs per provider, provider-specific help text and key-prefix hint, "Check key" (live validation call), Save, Remove. Encrypted, never returned, removable, last-4 shown. Follows the reference UI.
 - FR-AI2b Key resolution: user's own key (no daily limit) → else app key only for Pro users (daily limit from `plan_limits`) → else AI features show a plain-language prompt to add a key or upgrade. Keyword search, inbox and calendar keep working without AI.
 - FR-AI3 Follow-up questions: default 2 per task, hard ceiling 3 (code + DB CHECK).

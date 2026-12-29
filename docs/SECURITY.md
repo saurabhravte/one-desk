@@ -119,7 +119,7 @@ Sign-in/sign-up brute force is handled by Clerk (lockout); our forms surface Cle
 ## 8c. Search and embeddings (Phase 8)
 
 - `search.query` has no user id in its input; every query runs in `withUserTx` (RLS) and filters by the signed-in person. `embeddings` has owner-only RLS (FORCE), and the meaning search compares only that person's vectors.
-- Text sent for embedding (subject, sender, snippet; event title, place, notes, all capped) goes only to the person's own AI provider, or OpenAI with the app key on Pro, the same as the assistant. Free people without an OpenAI/Gemini key get no embeddings.
+- Text sent for embedding (subject, sender, snippet; event title, place, notes, all capped) goes only to the person's own AI provider, or Google Gemini with the app key on Pro (D120; a billing-enabled project, so Google does not use it to improve its products), the same as the assistant. Free people without an OpenAI/Gemini key get no embeddings.
 - Typed search operators are turned into plain words (`plainWords`); names and labels are quoted, so a filter can't add Gmail operators.
 
 ## 9. AI agent safety

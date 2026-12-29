@@ -68,10 +68,13 @@ const envSchema = z
       )
       .optional(),
 
-    // AI (Phase 5). The app's own OpenAI key, used only for Pro people without their own
-    // key (D21); without it, AI needs people's own keys. Model: the cheap tier only (D92).
+    // AI (Phase 5, D120). The app's own key, used only for Pro people without their own
+    // key (D21); without it, AI needs people's own keys. Gemini by default, and only a
+    // cheap model (D92): gemini-3.5-flash-lite unless AI_MODEL_DEFAULT says otherwise.
+    AI_APP_PROVIDER: z.enum(["gemini", "openai"]).default("gemini"),
+    GEMINI_API_KEY: z.string().min(20).optional(),
     OPENAI_API_KEY: z.string().startsWith("sk-").min(20).optional(),
-    AI_MODEL_DEFAULT: z.string().min(1).max(100).default("gpt-6-luna"),
+    AI_MODEL_DEFAULT: z.string().min(1).max(100).optional(),
     // Questions the assistant may ask before it has to act (D18: default 2, at most 3).
     AI_MAX_FOLLOWUPS: z.coerce.number().int().min(0).max(3).default(2),
 
@@ -117,6 +120,15 @@ const envSchema = z
         code: "custom",
         path: ["RAZORPAY_KEY_ID"],
         message: "production needs a live Razorpay key (rzp_live_…)",
+      });
+    }
+    // A model from one provider sent to the other fails on every call, so stop at start.
+    const model = e.AI_MODEL_DEFAULT;
+    if (model && (e.AI_APP_PROVIDER === "gemini") !== model.startsWith("gemini-")) {
+      ctx.addIssue({
+        code: "custom",
+        path: ["AI_MODEL_DEFAULT"],
+        message: `"${model}" isn't ${e.AI_APP_PROVIDER === "gemini" ? "a Gemini" : "an OpenAI"} model: change it or remove the line to use the default`,
       });
     }
     if (e.CORSAIR_KEK && e.CORSAIR_KEK === e.ENCRYPTION_KEY) {

@@ -311,7 +311,7 @@ Jobs are thin wrappers that call service methods with an explicit `userId`.
 - Key resolution **[DECIDED]**: (1) user's own key for the chosen provider (decrypted in memory for the call only; no daily limit) → (2) app OpenAI key **only if `plan='pro'`**, metered against `plan_limits` daily caps → (3) otherwise `AiUnavailableError` → UI shows "Add your AI key" / "Upgrade to Pro". Gemini and Claude BYO keys require Pro.
 - Providers are data, not code: `ai.providers` returns id, display name, key console URL, key prefix hint, plan requirement, allowed models (from `ai_provider_catalog` config table seeded by migration), so the Your AI key page renders entirely from the API.
 - "Check key": a minimal authenticated call per provider (OpenAI `models.list`, Gemini `models.list`, Anthropic `models.list`) with a 5 s timeout; the key is never stored until it passes.
-- App model `AI_MODEL_DEFAULT=gpt-6-luna` (gpt-4o-mini shuts down 14 Jan 2027; D92). Own keys choose from the provider's allowlist in `ai_provider_catalog.models` (a standard and a larger model each); the app key never uses anything but `AI_MODEL_DEFAULT`.
+- App AI (D120): `AI_APP_PROVIDER=gemini` (default) with `GEMINI_API_KEY`, model `gemini-3.5-flash-lite`; or `openai` with `OPENAI_API_KEY`, model `gpt-6-luna` (gpt-4o-mini shuts down 14 Jan 2027; D92). `AI_MODEL_DEFAULT` overrides the model and must belong to the provider (checked at start). Own keys choose from the provider's allowlist in `ai_provider_catalog.models` (a standard and a larger model each); the app key never uses anything but `AI_MODEL_DEFAULT`.
 - Daily caps (as built, 5A): `plan_limits` (per plan: price, chats / classifications / embeddings per day) and `ai_usage` (user, local day, metric, count). Only app-key calls are counted; own keys have no cap.
 - Embeddings: `text-embedding-3-small` (1536 dims). Gemini users: `gemini-embedding-001` with `outputDimensionality: 1536`. The `embeddings.model` column records which model produced each vector; search only compares vectors from the same model.
 
@@ -627,8 +627,10 @@ sequenceDiagram
 | `CORSAIR_API_KEY` | api | Hub project key (`ck_dev_…` / `ck_prod_…`) |
 | `CORSAIR_SIGNING_SECRET` | api | Hub delivery signature |
 | `GOOGLE_PUBSUB_TOPIC` | api | Gmail watch topic (`projects/…/topics/…`) |
-| `OPENAI_API_KEY` | api | app key, used for Pro only (optional; without it Pro needs an own key too) |
-| `AI_MODEL_DEFAULT` | api | `gpt-6-luna` (the app key's only model, D92) |
+| `AI_APP_PROVIDER` | api | `gemini` (default) or `openai`: whose key the app uses for Pro (D120) |
+| `GEMINI_API_KEY` | api | app key when the provider is `gemini`, used for Pro only (optional; without it Pro needs an own key too). From a billing-enabled Google Cloud project |
+| `OPENAI_API_KEY` | api | app key when the provider is `openai` |
+| `AI_MODEL_DEFAULT` | api | optional; default `gemini-3.5-flash-lite` (Gemini) or `gpt-6-luna` (OpenAI); must match the provider |
 | `AI_EMBEDDING_MODEL` | api | `text-embedding-3-small` |
 | `AI_MAX_FOLLOWUPS` | api | 2 or 3 (CHECK caps at 3) |
 | `ENCRYPTION_KEY` | api (services) | base64 32-byte AES-256-GCM key (current); `openssl rand -base64 32` |
