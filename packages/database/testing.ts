@@ -55,7 +55,8 @@ export async function prepareTestDatabase(name: string): Promise<TestDatabaseUrl
   }
 
   const urls = testDatabaseUrls(name, adminUrl);
-  await runInitSql(urls.admin);
+  // Test databases are local and use the development passwords, whatever .env says.
+  await runInitSql(urls.admin, {});
 
   const pool = new Pool({ connectionString: urls.migrator, max: 1 });
   try {

@@ -44,6 +44,17 @@ BEGIN
 END
 $$;
 
+-- Hosted Postgres (Neon, Supabase…) runs this as the database owner, not a superuser.
+-- Postgres then only hands the schema to a role the owner may act as, so the owner joins
+-- app_migrator first. A real superuser (docker, tests) can already, so it is skipped.
+DO $$
+BEGIN
+  IF NOT (SELECT rolsuper FROM pg_roles WHERE rolname = current_user) THEN
+    EXECUTE format('GRANT app_migrator TO %I', current_user);
+  END IF;
+END
+$$;
+
 ALTER SCHEMA public OWNER TO app_migrator;
 REVOKE CREATE ON SCHEMA public FROM PUBLIC;
 GRANT USAGE ON SCHEMA public TO app_user, app_system, app_corsair;
