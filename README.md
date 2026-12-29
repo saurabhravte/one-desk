@@ -16,7 +16,7 @@ asks before it acts.
 ![tRPC](https://img.shields.io/badge/tRPC-11-2596BE?logo=trpc&logoColor=white)
 ![PostgreSQL](https://img.shields.io/badge/PostgreSQL-17%20%2B%20pgvector-4169E1?logo=postgresql&logoColor=white)
 
-**Live app:** _coming soon_ · [Source](https://github.com/saurabhravte/one-desk) ·
+**[Live app](https://one-deskk.vercel.app)** · [Source](https://github.com/saurabhravte/one-desk) ·
 [Report a bug](https://github.com/saurabhravte/one-desk/issues)
 
 <picture>
@@ -212,8 +212,8 @@ In the [Clerk dashboard](https://dashboard.clerk.com):
 
 1. Turn on **email address** (verified with an email code), **password**, and **first and
    last name**.
-2. Add **Google** under SSO connections. In production, use your own Google OAuth
-   credentials.
+2. Add **Google** under SSO connections. A production instance needs your own Google OAuth
+   credentials; a development instance uses Clerk's shared ones.
 3. Set paths to `/sign-in` and `/sign-up`, and the after sign-out URL to `/`.
 4. Copy the publishable key, secret key, **JWT public key (PEM)** and the **Frontend API
    URL** (`CLERK_ISSUER`) into `.env`.
@@ -224,14 +224,20 @@ In the [Clerk dashboard](https://dashboard.clerk.com):
 
 ### Corsair (Gmail, Calendar and other apps)
 
-1. Create a project in the [Corsair Hub](https://corsair.dev). Copy its key (`ck_dev_…` for
-   development) and its signing secret.
-2. Generate a separate key-encryption key for `CORSAIR_KEK` with `openssl rand -base64 32`.
+1. In the [Corsair console](https://corsair.dev/developers) (**Go to console**), create a
+   project with the **Self-hosted (SDK)** runtime. Corsair Cloud projects issue `ck_cloud_`
+   keys, which OneDesk doesn't use.
+2. With the environment set to **Development**, copy the `ck_dev_…` key and its signing
+   secret into `.env`.
+3. Generate a separate key-encryption key for `CORSAIR_KEK` with `openssl rand -base64 32`.
    It must differ from `ENCRYPTION_KEY`.
-3. Set the return URL to `https://<web-host>/app/integrations/return`.
-4. Locally, run `ngrok http 8000` and set `CORSAIR_DELIVERY_URL` to
-   `https://<id>.ngrok-free.app/api/corsair`. In production, register
-   `https://<api-host>/api/corsair` in the Hub instead.
+4. Run `pnpm dev` and open the **Apps** page once, so the project registers with the Hub.
+   Locally, the Hub reaches your API through Corsair's own tunnel, or through ngrok when
+   `CORSAIR_DELIVERY_URL` is set to `https://<id>.ngrok-free.app/api/corsair`.
+
+There's no return URL to set: the API sends people back to
+`<WEB_URL>/app/integrations/return` by itself. Production is covered under
+[Deployment](#deployment).
 
 ### AI
 
@@ -307,8 +313,8 @@ app, set `E2E_CLERK_USER_EMAIL` and `E2E_CLERK_USER_PASSWORD` for a Clerk **test
 ## Security
 
 - **Authentication:** every API request carries a Clerk JWT that is verified for
-  signature, issuer and expiry (and audience, when one is configured). User ids come only from the verified token,
-  never from request input.
+  signature, issuer and expiry (and audience, when one is configured). User ids come only
+  from the verified token, never from request input.
 - **Tenant isolation:** Postgres row-level security is enabled and forced on every
   user-owned table.
 - **Encryption:** stored secrets (people's AI keys, app credentials) use AES-256-GCM with
@@ -326,19 +332,45 @@ public issue.
 
 ## Deployment
 
-1. **Database:** PostgreSQL 17 with pgvector. Run `pnpm db:migrate`, then `pnpm db:check`.
-2. **Clerk:** create a production instance (`pk_live_` and `sk_live_` keys) with your own
-   Google OAuth credentials.
-3. **Secrets:** generate new production values for `ENCRYPTION_KEY` and `CORSAIR_KEK`, and
-   back them up. Without them, stored keys and connections can't be read.
-4. **Corsair:** use a `ck_prod_` key and register `https://<api-host>/api/corsair`.
-5. **Razorpay:** live keys, a live plan, and the webhook pointing at your API.
-6. **AI:** set `GEMINI_API_KEY` from a billing-enabled project.
-7. **URLs:** set `WEB_URL`, `BASE_URL`, `API_URL` and `NEXT_PUBLIC_API_URL` to your HTTPS
-   domains, and `TRUST_PROXY=1` behind a load balancer.
-8. **Build and start:** `pnpm build`. The API runs from `apps/api` with `pnpm start`, and
-   the web app with `pnpm --filter web start`. Run background jobs on one API instance
-   only (`JOBS_ENABLED=false` on the others).
+The live app runs on free plans: the web app on [Vercel](https://vercel.com), the API on
+[Render](https://render.com), and the database on [Neon](https://neon.com).
+
+| Part | Host | Settings |
+|---|---|---|
+| Web | Vercel, root directory `apps/web` | Install `npx -y pnpm@12.26.0 install --frozen-lockfile`, build `npx -y pnpm@12.26.0 run build` |
+| API | Render web service, repo root | Build `npx -y pnpm@12.26.0 install --frozen-lockfile --filter "@repo/api..." && npx -y pnpm@12.26.0 --filter @repo/api build`, start `NODE_ENV=production node apps/api/dist/index.js`, health check `/health`, `NODE_VERSION=26` |
+| Database | Neon, Postgres 17 | Use the **direct** connection (host without `-pooler`), because live updates need `LISTEN/NOTIFY`. Add `?sslmode=verify-full` |
+
+1. **Secrets:** generate new production values for `ENCRYPTION_KEY` and `CORSAIR_KEK`
+   (`openssl rand -base64 32`), plus a strong password for each database role. Back them
+   up: without them, stored keys and connections can't be read.
+2. **Database:** with `DATABASE_ADMIN_URL` set to the Neon owner connection and the four
+   `APP_*_PASSWORD` variables set, run `pnpm --filter @repo/database db:init`, then
+   `db:migrate` and `db:seed`. `db:init` refuses the development passwords on a hosted
+   database.
+3. **Clerk:** a development instance works on a `*.vercel.app` address (limited to 100
+   users). A production instance (`pk_live_`, `sk_live_`) needs a domain you own and your
+   own Google OAuth credentials. Point the webhook at `https://<api-host>/webhooks/clerk`.
+4. **API on Render:** set the database URLs, Clerk keys, encryption keys and
+   `WEB_URL=https://<web-host>` (it must match the web address exactly; CORS allows only
+   that origin). Don't set `NODE_ENV` as a variable, or the build skips the dev
+   dependencies it needs.
+5. **Web on Vercel:** set `NEXT_PUBLIC_API_URL=https://<api-host>/trpc` and the Clerk
+   publishable and secret keys. `NEXT_PUBLIC_*` values are built into the page, so redeploy
+   after changing them.
+6. **Corsair:** in the console, switch the project to **Production**, register
+   `https://<api-host>/api/corsair` as the delivery URL, and put the `ck_prod_` key, its
+   signing secret and `CORSAIR_KEK` on the API. Don't set `CORSAIR_DELIVERY_URL` there.
+7. **AI:** set `AI_APP_PROVIDER=gemini` and `GEMINI_API_KEY` from a billing-enabled
+   project.
+8. **Razorpay** (optional): live keys, a live plan, and the webhook pointing at your API.
+
+Render's free plan sleeps after 15 minutes without traffic, so the first request after a
+quiet spell takes up to a minute. Run background jobs on one API instance only
+(`JOBS_ENABLED=false` on any others).
+
+**Giving someone Pro by hand** (while Razorpay is off): in Neon's SQL Editor, run
+`UPDATE users SET plan = 'pro' WHERE email = '<their email>';` after they've signed up.
 
 ## Troubleshooting
 
@@ -348,6 +380,8 @@ public issue.
 | Tests say "nothing is listening" or "wrong password" | Start Postgres with `docker compose up -d --wait postgresdb`. On Windows, a locally installed PostgreSQL service may be holding port 5432: stop it, or move Docker to another port with `POSTGRES_PORT`. |
 | New mail doesn't appear by itself | Check that ngrok is running and matches `CORSAIR_DELIVERY_URL`, and that `JOBS_ENABLED` isn't `false`. Reloading always syncs. |
 | `ERR_PNPM_IGNORED_BUILDS` on install | Approve the package on purpose with `pnpm approve-builds <package>`. |
+| Deployed app says it can't reach the server | Open `https://<api-host>/health` (Render may be waking up). Check that `WEB_URL` on the API matches the site's address exactly, and that `NEXT_PUBLIC_API_URL` on Vercel ends in `/trpc`. |
+| Corsair says to set up development first | Run the app locally once with the project's `ck_dev_` key and open the Apps page, then switch to Production. |
 
 ## Contributing
 
