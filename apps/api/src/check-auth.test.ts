@@ -51,7 +51,7 @@ describe("auth:check", () => {
       }),
     ).checks.filter((c) => !c.ok);
     expect(bad.map((c) => c.fix)).toEqual([
-      "Fill in CLERK_SECRET_KEY in the root .env (SETUP §4).",
+      "Fill in CLERK_SECRET_KEY in the root .env.",
       `Set CLERK_ISSUER=https://${HOST}`,
       "Leave CLERK_JWT_AUDIENCE empty: Clerk's normal session tokens have no audience.",
     ]);

@@ -40,7 +40,7 @@ export function parseApiEnv(source: Record<string, string | undefined>): ApiEnv 
   if (!result.success) {
     throw new Error(
       `Invalid environment variables for @repo/api:\n${z.prettifyError(result.error)}\n` +
-        "See .env.example and docs/SETUP.md.",
+        "See .env.example and README.md (Configuration).",
     );
   }
   return result.data;

@@ -6,7 +6,7 @@ import { scrollThrough, SIGNED_IN } from "./helpers";
 /**
  * Real screenshots of the product, light and dark (T9.3), for the README and store
  * listings: `pnpm e2e:screenshots`. Uses your test user's real data, so look at the
- * images before sharing them. Written to docs/screenshots/.
+ * images before sharing them. Written to .github/assets/screenshots/.
  */
 test.skip(!SIGNED_IN, "Set E2E_CLERK_USER_EMAIL and E2E_CLERK_USER_PASSWORD to capture.");
 
@@ -43,7 +43,7 @@ for (const scheme of ["light", "dark"] as const) {
       await page.goto(path);
       await page.getByRole("heading", { level: 1 }).first().waitFor();
       await page.waitForTimeout(800);
-      await page.screenshot({ path: `../../docs/screenshots/${name}-${scheme}.png` });
+      await page.screenshot({ path: `../../.github/assets/screenshots/${name}-${scheme}.png` });
     }
     for (const [name, path] of [
       ["home", "/"],
@@ -52,7 +52,7 @@ for (const scheme of ["light", "dark"] as const) {
       await page.goto(path);
       await scrollThrough(page);
       await page.screenshot({
-        path: `../../docs/screenshots/${name}-${scheme}.png`,
+        path: `../../.github/assets/screenshots/${name}-${scheme}.png`,
         fullPage: true,
       });
     }

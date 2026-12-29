@@ -162,7 +162,7 @@ export function parseServicesEnv(source: Record<string, string | undefined>): Se
   if (!result.success) {
     throw new Error(
       `Invalid environment variables for @repo/services:\n${z.prettifyError(result.error)}\n` +
-        "See .env.example and docs/SETUP.md.",
+        "See .env.example and README.md (Configuration).",
     );
   }
   return result.data;

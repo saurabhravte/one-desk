@@ -72,7 +72,7 @@ export function localChecks(env: Env): { checks: Check[]; issuer: string | null 
     checks.push({
       ok: !missing,
       label: `${name} is set`,
-      ...(missing ? { fix: `Fill in ${name} in the root .env (SETUP §4).` } : {}),
+      ...(missing ? { fix: `Fill in ${name} in the root .env.` } : {}),
     });
   }
 

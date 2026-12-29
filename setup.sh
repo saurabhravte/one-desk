@@ -30,7 +30,7 @@ else
   key="$(node -e "process.stdout.write(require('node:crypto').randomBytes(32).toString('base64'))")"
   sed -i.bak "s#^ENCRYPTION_KEY=REPLACE_WITH_32_RANDOM_BYTES_BASE64#ENCRYPTION_KEY=${key}#" .env && rm -f .env.bak
   echo "Created .env from .env.example with a new ENCRYPTION_KEY."
-  echo "Fill in the Clerk values marked REQUIRED (see docs/SETUP.md)."
+  echo "Fill in the Clerk values marked REQUIRED (see README.md, Connecting services)."
 fi
 
 # 2. Link .env into every app and package (each one loads its own .env) -------------------

@@ -147,12 +147,12 @@ export function rejectionHint(reason: string): string {
       return "This computer's clock is ahead of the real time. Turn on automatic time sync and sign in again.";
     case "token-invalid-signature":
     case "token-invalid":
-      return "CLERK_JWT_KEY in the API's .env doesn't belong to the Clerk app the web uses. Copy the JWT public key from the same Clerk app (SETUP §4).";
+      return "CLERK_JWT_KEY in the API's .env doesn't belong to the Clerk app the web uses. Copy the JWT public key from the same Clerk app.";
     case "wrong-issuer":
     case "token-invalid-issuer":
-      return "CLERK_ISSUER in the API's .env doesn't match the Clerk app the web uses (SETUP §4).";
+      return "CLERK_ISSUER in the API's .env doesn't match the Clerk app the web uses.";
     default:
-      return "Check the Clerk settings in the API's .env against the web's (SETUP §4).";
+      return "Check the Clerk settings in the API's .env against the web's.";
   }
 }
 
