@@ -67,6 +67,20 @@ describe("API hardening", () => {
     expect(denied.headers.get("access-control-allow-origin")).toBeNull();
   });
 
+  it("lets the assistant's streaming requests through CORS", async () => {
+    const base = await start();
+    const preflight = await fetch(`${base}/trpc/ai.sendStream?batch=1`, {
+      method: "OPTIONS",
+      headers: {
+        origin: WEB,
+        "access-control-request-method": "POST",
+        "access-control-request-headers": "authorization,content-type,trpc-accept",
+      },
+    });
+    expect(preflight.headers.get("access-control-allow-origin")).toBe(WEB);
+    expect(preflight.headers.get("access-control-allow-headers")).toContain("trpc-accept");
+  });
+
   it("rejects bodies over 1 MB and malformed JSON with plain JSON errors", async () => {
     const base = await start();
     const big = await fetch(`${base}/trpc/health.getHealth`, {

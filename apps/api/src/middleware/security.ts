@@ -53,7 +53,14 @@ export function apiCors(webUrl: string, extraHeaders: string[] = []): RequestHan
     // Reflect the origin only when it is exactly WEB_URL's; others get no CORS headers.
     origin: (origin, callback) => callback(null, origin === allowed),
     credentials: false,
-    allowedHeaders: ["authorization", "content-type", "x-trpc-source", ...extraHeaders],
+    // trpc-accept: the streaming link (the assistant's word-by-word replies) sends it.
+    allowedHeaders: [
+      "authorization",
+      "content-type",
+      "trpc-accept",
+      "x-trpc-source",
+      ...extraHeaders,
+    ],
     methods: ["GET", "POST", "OPTIONS"],
     maxAge: 600,
   });
