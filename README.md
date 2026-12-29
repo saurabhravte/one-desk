@@ -19,6 +19,11 @@ asks before it acts.
 **Live app:** _coming soon_ · [Source](https://github.com/saurabhravte/one-desk) ·
 [Report a bug](https://github.com/saurabhravte/one-desk/issues)
 
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="assets/home-dark.png" />
+  <img src="assets/home-light.png" alt="OneDesk home page: the assistant proposes moving an event and sending an email, and waits for approval" />
+</picture>
+
 </div>
 
 ---
@@ -63,6 +68,11 @@ asks before it acts.
 - **Free and Pro plans** with Razorpay subscriptions, usage limits and payment history.
 - **Polished and accessible.** Light and dark themes, keyboard shortcuts, works on phones,
   screen-reader tables for every chart, and colour contrast checked in tests.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="assets/charts-dark.png" />
+  <img src="assets/charts-light.png" alt="Charts from the How it works page: hours in email per week, inbox by importance, and assistant suggestions" />
+</picture>
 
 ## Tech stack
 
@@ -127,6 +137,7 @@ one-desk/
 │   ├── logger/              # Structured logging that never records secrets
 │   ├── eslint-config/       # Shared lint rules
 │   └── typescript-config/   # Shared tsconfig presets
+├── assets/                  # Screenshots used in this README
 ├── docker-compose.yml       # Postgres 17 + pgvector for local development
 ├── setup.sh                 # One-command local setup
 └── .env.example             # Every setting, documented
