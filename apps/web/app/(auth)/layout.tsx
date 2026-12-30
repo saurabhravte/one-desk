@@ -1,5 +1,6 @@
 import { auth } from "@clerk/nextjs/server";
 import { redirect } from "next/navigation";
+import { ApiWarmUp } from "~/components/site/api-warm-up";
 import { ThemeToggle } from "~/components/theme-toggle";
 import { AuthProviders } from "~/providers/auth";
 
@@ -9,6 +10,7 @@ export default async function AuthLayout({ children }: { children: React.ReactNo
   if (isAuthenticated) redirect("/app");
   return (
     <AuthProviders>
+      <ApiWarmUp />
       <main
         id="main"
         className="relative flex min-h-screen items-start justify-center px-6 py-16 sm:items-center"

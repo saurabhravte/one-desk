@@ -1,5 +1,6 @@
 import { QueryClient } from "@tanstack/react-query";
 import type { TRPCClientError } from "@repo/trpc/client";
+import { isNetworkError } from "./network-error";
 
 const SECOND = 1000;
 const MINUTE = 60 * SECOND;
@@ -41,13 +42,34 @@ export function httpStatusOf(error: unknown): number | undefined {
 }
 
 /**
- * Retry once for network trouble and server errors; never for 4xx (a bad request,
- * a missing permission or a rate limit won't fix itself by asking again).
+ * How often to ask again when the API can't be reached. A free-plan API sleeps when
+ * idle and takes up to a minute to wake, so production keeps trying for about that
+ * long (12 tries, 5 s apart). Development gives up after one retry, so a stopped
+ * API shows its setup hint straight away.
  */
-export function shouldRetry(failureCount: number, error: unknown): boolean {
-  const status = httpStatusOf(error);
-  if (status !== undefined && status >= 400 && status < 500) return false;
-  return failureCount < 1;
+export const NETWORK_RETRIES = process.env.NODE_ENV === "production" ? 12 : 1;
+const NETWORK_RETRY_DELAY = 5 * SECOND;
+
+/**
+ * Retry policy: network trouble up to `networkRetries` times; server errors once;
+ * never 4xx (a bad request, a missing permission or a rate limit won't fix itself
+ * by asking again).
+ */
+export function retryPolicy(networkRetries: number) {
+  return (failureCount: number, error: unknown): boolean => {
+    if (isNetworkError(error)) return failureCount < networkRetries;
+    const status = httpStatusOf(error);
+    if (status !== undefined && status >= 400 && status < 500) return false;
+    return failureCount < 1;
+  };
+}
+
+export const shouldRetry = retryPolicy(NETWORK_RETRIES);
+
+/** A steady 5 s between network retries; React Query's usual back-off otherwise. */
+export function retryDelay(failureCount: number, error: unknown): number {
+  if (isNetworkError(error)) return NETWORK_RETRY_DELAY;
+  return Math.min(SECOND * 2 ** failureCount, 30 * SECOND);
 }
 
 export function createQueryClient(): QueryClient {
@@ -57,6 +79,7 @@ export function createQueryClient(): QueryClient {
         ...QUERY_TIMES.default,
         refetchOnWindowFocus: true,
         retry: shouldRetry,
+        retryDelay,
       },
       mutations: {
         // Sends, deletes and payments are never repeated automatically.

@@ -7,6 +7,7 @@ import { Button } from "~/components/ui/button";
 import { SidebarInset, SidebarProvider, SidebarTrigger } from "~/components/ui/sidebar";
 import { ReconnectBanner } from "~/components/integrations/reconnect-banner";
 import { AppSidebar } from "./app-sidebar";
+import { ServerWaking } from "./server-waking";
 
 /**
  * Signed-in frame (T1.29): skip link, sidebar, a slim top bar (menu on phones,
@@ -50,6 +51,7 @@ export function AppLayout({ children }: { children: React.ReactNode }) {
             </Button>
           </div>
         </header>
+        <ServerWaking />
         <ReconnectBanner />
         {children}
       </SidebarInset>

@@ -49,7 +49,7 @@ export function RouteError({ error, reset }: ErrorComponentProps) {
       <h1 className="text-h1">This page didn&apos;t load</h1>
       <p className="text-muted-foreground">
         {offline
-          ? "We couldn't reach the OneDesk server. Check your connection and try again."
+          ? "We couldn't reach the OneDesk server. It may be waking up, so try again in a minute."
           : "Check your connection and try again. If it keeps happening, tell us."}
       </p>
       {offline && dev ? (

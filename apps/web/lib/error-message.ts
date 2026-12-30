@@ -11,7 +11,7 @@ export function errorMessage(
   fallback = "Something went wrong. Try again.",
 ): string {
   if (isNetworkError(error))
-    return "We couldn't reach the OneDesk server. Check your connection and try again.";
+    return "We couldn't reach the OneDesk server. It may be waking up, so try again in a minute.";
   if (isClientError(error)) {
     const status = httpStatusOf(error);
     if (status !== undefined && status !== 500 && error.message) return error.message;
