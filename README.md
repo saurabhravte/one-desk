@@ -16,7 +16,7 @@ asks before it acts.
 ![tRPC](https://img.shields.io/badge/tRPC-11-2596BE?logo=trpc&logoColor=white)
 ![PostgreSQL](https://img.shields.io/badge/PostgreSQL-17%20%2B%20pgvector-4169E1?logo=postgresql&logoColor=white)
 
-**[Live app](https://one-deskk.vercel.app)** · [Source](https://github.com/saurabhravte/one-desk) ·
+**[Live app](https://onedeskk.vercel.app)** · [Source](https://github.com/saurabhravte/one-desk) ·
 [Report a bug](https://github.com/saurabhravte/one-desk/issues)
 
 <picture>
@@ -365,9 +365,14 @@ The live app runs on free plans: the web app on [Vercel](https://vercel.com), th
    project.
 8. **Razorpay** (optional): live keys, a live plan, and the webhook pointing at your API.
 
-Render's free plan sleeps after 15 minutes without traffic, so the first request after a
-quiet spell takes up to a minute. Run background jobs on one API instance only
-(`JOBS_ENABLED=false` on any others).
+Render's free plan sleeps after 15 minutes without traffic, and waking takes up to a
+minute. The app handles that: the home and sign-in pages wake the API as soon as they
+open, and the app shows "Waking up the server" and keeps retrying instead of failing.
+To keep it awake during your busy hours, ping `https://<api-host>/health` every 14
+minutes from a free scheduler such as [cron-job.org](https://cron-job.org), for about 10
+hours a day. Don't ping around the clock: while the API is awake its job runner keeps
+Neon awake too, and 24 hours a day uses up Neon's 100 free CU-hours by mid-month. Run
+background jobs on one API instance only (`JOBS_ENABLED=false` on any others).
 
 **Giving someone Pro by hand** (while Razorpay is off): in Neon's SQL Editor, run
 `UPDATE users SET plan = 'pro' WHERE email = '<their email>';` after they've signed up.
